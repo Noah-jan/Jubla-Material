@@ -4,7 +4,8 @@ Smartphone-App, mit der die Jungwacht Blauring ihr Material übersichtlich
 verwaltet: Foto, Lagerort, Menge und Zustand pro Material, Ausleihe für Lager und
 Gruppen, Warnung beim Mindestbestand und NFC-Sticker zum schnellen Finden.
 
-Gebaut mit Flutter, läuft auf **Android** und **iPhone**.
+Gebaut mit Flutter, läuft auf **Android**, **iPhone** und im **Browser am PC**
+(Materialübersicht und Erfassung am grossen Bildschirm).
 
 ![Materialliste](screenshots/01_materialliste.png)
 
@@ -29,6 +30,30 @@ Gebaut mit Flutter, läuft auf **Android** und **iPhone**.
 
 > Die APK ist mit einem Entwicklungsschlüssel signiert. Sie eignet sich zum
 > direkten Installieren, aber nicht für den Google Play Store.
+
+## Am PC im Browser
+
+Die Web-Version läuft in Chrome, Edge, Firefox und Safari, ohne Installation:
+**https://&lt;dein-github-name&gt;.github.io/jubla-material/**
+
+* Auf grossen Bildschirmen zeigt die App links die Liste und rechts die Details
+  des gewählten Materials.
+* Fotos werden als Datei ausgewählt (z.B. von der Handykamera auf den PC kopiert).
+* NFC gibt es im Browser nicht. Der Scannen-Tab ist dort ausgeblendet.
+* Die Daten liegen **im Browser auf diesem PC** (IndexedDB). Ein anderer Browser
+  oder ein anderer PC sieht sie nicht. Der Abgleich mit dem Handy läuft wie
+  zwischen zwei Handys über **Backup exportieren / importieren**.
+* Wird der Browserverlauf inklusive «Website-Daten» gelöscht, sind die Daten weg.
+  Deshalb regelmässig ein Backup herunterladen.
+* In Chrome/Edge lässt sich die Seite über das Installieren-Symbol in der
+  Adressleiste wie ein Programm aufs Desktop legen.
+
+### Veröffentlichen (einmalig einrichten)
+
+Die Datei `.github/workflows/web.yml` baut bei jeder Änderung auf `main` die
+Web-Version, führt die Tests aus und stellt sie auf GitHub Pages. Einmalig auf
+GitHub unter **Settings → Pages → Build and deployment → Source** die Option
+**GitHub Actions** wählen.
 
 ## Installation auf dem iPhone
 
@@ -86,6 +111,7 @@ flutter pub get
 flutter test                                        # Unit- und Widget-Tests
 flutter test test_screenshots --update-goldens      # Screenshots neu erzeugen
 flutter build apk --release                         # Android-APK
+flutter build web --release --no-web-resources-cdn  # Web-Version (Ordner build/web)
 ```
 
 Projektstruktur:
@@ -94,13 +120,20 @@ Projektstruktur:
 lib/
   main.dart                 Start der App
   models/                   Material (Item) und Ausleihe (Loan)
-  data/store.dart           Lokale Speicherung (JSON + Fotos), Backup
+  data/store.dart           Datenhaltung, Ausleihe, Backup
+  data/storage/             Speicher: Dateien (Handy) bzw. IndexedDB (Browser)
   services/nfc_service.dart NFC lesen/schreiben
   ui/                       Bildschirme, Design, NFC-Dialoge
 android/…/MainActivity.kt   Öffnet die App beim Scannen eines Stickers
 ```
 
 ## Screenshots
+
+PC / Browser:
+
+![Material am PC](screenshots/pc_01_material.png)
+
+Handy:
 
 | | | |
 |---|---|---|

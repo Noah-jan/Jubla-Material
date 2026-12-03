@@ -6,15 +6,21 @@ const _seed = Color(0xFF1D5C96);
 
 ThemeData buildTheme(Brightness brightness) {
   final scheme = ColorScheme.fromSeed(seedColor: _seed, brightness: brightness);
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+  final base = ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    fontFamily: 'Roboto',
+  );
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
-      titleTextStyle: base.textTheme.titleLarge
-          ?.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface),
+      titleTextStyle: base.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -51,8 +57,8 @@ ThemeData buildTheme(Brightness brightness) {
 /// Farbe für Warnungen (Mindestbestand), unabhängig vom Farbschema gut lesbar.
 Color warningColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFFFB74D)
-        : const Color(0xFFB26A00);
+    ? const Color(0xFFFFB74D)
+    : const Color(0xFFB26A00);
 
 Color conditionColor(BuildContext context, ItemCondition c) {
   final scheme = Theme.of(context).colorScheme;

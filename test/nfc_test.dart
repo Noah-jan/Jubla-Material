@@ -31,14 +31,16 @@ void main() {
   });
 
   test('Fremde Sticker liefern keine ID', () {
-    final msg = NdefMessage(records: [
-      NdefRecord(
-        typeNameFormat: TypeNameFormat.wellKnown,
-        type: Uint8List.fromList([0x55]),
-        identifier: Uint8List(0),
-        payload: Uint8List.fromList([0x04, ...utf8.encode('example.com')]),
-      ),
-    ]);
+    final msg = NdefMessage(
+      records: [
+        NdefRecord(
+          typeNameFormat: TypeNameFormat.wellKnown,
+          type: Uint8List.fromList([0x55]),
+          identifier: Uint8List(0),
+          payload: Uint8List.fromList([0x04, ...utf8.encode('example.com')]),
+        ),
+      ],
+    );
     expect(itemIdFromMessage(msg), isNull);
   });
 

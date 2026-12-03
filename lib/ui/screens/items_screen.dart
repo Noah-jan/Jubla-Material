@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../data/store.dart';
 import '../../models/item.dart';
+import '../../platform.dart';
 import '../nfc_ui.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'item_detail_screen.dart';
 import 'item_edit_screen.dart';
 
 enum Grouping { category, location, none }
@@ -25,6 +27,17 @@ class _ItemsScreenState extends State<ItemsScreen> {
   String? _category;
   StatusFilter? _status;
   Grouping _grouping = Grouping.category;
+
+  /// Ausgewähltes Material in der zweispaltigen Ansicht (grosser Bildschirm).
+  String? _selectedId;
+
+  void _open(BuildContext context, String id) {
+    if (isWide(context)) {
+      setState(() => _selectedId = id);
+    } else {
+      openItem(context, id);
+    }
+  }
 
   @override
   void dispose() {
@@ -54,6 +67,39 @@ class _ItemsScreenState extends State<ItemsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!isWide(context)) return _buildList(context, wide: false);
+    final store = context.watch<Store>();
+    final selected = _selectedId == null ? null : store.itemById(_selectedId!);
+    return Row(
+      children: [
+        SizedBox(width: 440, child: _buildList(context, wide: true)),
+        const VerticalDivider(width: 1),
+        Expanded(
+          child: selected == null
+              ? Scaffold(
+                  body: EmptyState(
+                    icon: Icons.touch_app_outlined,
+                    title: store.items.isEmpty
+                        ? 'Willkommen!'
+                        : 'Material auswählen',
+                    message: store.items.isEmpty
+                        ? 'Erfasse links dein erstes Material.'
+                        : 'Wähle links ein Material, um Details, Ausleihe '
+                              'und Bestand zu sehen.',
+                  ),
+                )
+              : ItemDetailScreen(
+                  key: ValueKey(selected.id),
+                  itemId: selected.id,
+                  embedded: true,
+                  onDeleted: () => setState(() => _selectedId = null),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildList(BuildContext context, {required bool wide}) {
     final store = context.watch<Store>();
     final theme = Theme.of(context);
     final all = store.items;
@@ -65,7 +111,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
     final loanedCount = all.where((i) => store.loanedQuantity(i) > 0).length;
     final usedCategories = [
       for (final c in store.categories)
-        if (all.any((i) => i.category == c)) c
+        if (all.any((i) => i.category == c)) c,
     ];
 
     return Scaffold(
@@ -82,24 +128,29 @@ class _ItemsScreenState extends State<ItemsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Material',
-                              style: theme.textTheme.headlineMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
+                          Text(
+                            'Material',
+                            style: theme.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                           Text(
                             all.isEmpty
                                 ? 'Noch nichts erfasst'
-                                : '${all.length} Einträge · ${all.fold<int>(0, (s, i) => s + i.quantity)} Stück total',
+                                : '${all.length} ${all.length == 1 ? 'Eintrag' : 'Einträge'} · ${all.fold<int>(0, (s, i) => s + i.quantity)} Stück total',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant),
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'NFC-Sticker scannen',
-                      icon: const Icon(Icons.nfc),
-                      onPressed: () => scanAndOpen(context),
-                    ),
+                    if (nfcSupported)
+                      IconButton(
+                        tooltip: 'NFC-Sticker scannen',
+                        icon: const Icon(Icons.nfc),
+                        onPressed: () => scanAndOpen(context),
+                      ),
                     PopupMenuButton<Grouping>(
                       tooltip: 'Gruppieren',
                       icon: const Icon(Icons.view_agenda_outlined),
@@ -107,13 +158,17 @@ class _ItemsScreenState extends State<ItemsScreen> {
                       onSelected: (g) => setState(() => _grouping = g),
                       itemBuilder: (_) => const [
                         PopupMenuItem(
-                            value: Grouping.category,
-                            child: Text('Nach Kategorie')),
+                          value: Grouping.category,
+                          child: Text('Nach Kategorie'),
+                        ),
                         PopupMenuItem(
-                            value: Grouping.location,
-                            child: Text('Nach Lagerort')),
+                          value: Grouping.location,
+                          child: Text('Nach Lagerort'),
+                        ),
                         PopupMenuItem(
-                            value: Grouping.none, child: Text('Alphabetisch')),
+                          value: Grouping.none,
+                          child: Text('Alphabetisch'),
+                        ),
                       ],
                     ),
                   ],
@@ -130,9 +185,11 @@ class _ItemsScreenState extends State<ItemsScreen> {
                     leading: const Icon(Icons.search),
                     elevation: const WidgetStatePropertyAll(0),
                     backgroundColor: WidgetStatePropertyAll(
-                        theme.colorScheme.surfaceContainerHigh),
+                      theme.colorScheme.surfaceContainerHigh,
+                    ),
                     padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 16)),
+                      EdgeInsets.symmetric(horizontal: 16),
+                    ),
                     trailing: [
                       if (_query.isNotEmpty)
                         IconButton(
@@ -220,8 +277,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
                 child: EmptyState(
                   icon: Icons.inventory_2_outlined,
                   title: 'Noch kein Material erfasst',
-                  message:
-                      'Erfasse dein erstes Material mit Foto, Lagerort und Menge.',
+                  message: 'Erfasse dein erstes Material mit Foto, Lagerort und Menge.',
                   action: FilledButton.icon(
                     onPressed: () => _create(context),
                     icon: const Icon(Icons.add),
@@ -239,7 +295,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
                 ),
               )
             else
-              ..._buildGroups(context, items),
+              ..._buildGroups(context, items, wide: wide),
             const SliverToBoxAdapter(child: SizedBox(height: 96)),
           ],
         ),
@@ -256,14 +312,21 @@ class _ItemsScreenState extends State<ItemsScreen> {
   void _toggleStatus(StatusFilter f) =>
       setState(() => _status = _status == f ? null : f);
 
-  List<Widget> _buildGroups(BuildContext context, List<Item> items) {
+  List<Widget> _buildGroups(
+    BuildContext context,
+    List<Item> items, {
+    required bool wide,
+  }) {
     if (_grouping == Grouping.none) {
       return [
         const SliverToBoxAdapter(child: SizedBox(height: 8)),
         SliverList.builder(
           itemCount: items.length,
           itemBuilder: (_, i) => ItemTile(
-              item: items[i], onTap: () => openItem(context, items[i].id)),
+            item: items[i],
+            selected: wide && items[i].id == _selectedId,
+            onTap: () => _open(context, items[i].id),
+          ),
         ),
       ];
     }
@@ -289,9 +352,7 @@ class _ItemsScreenState extends State<ItemsScreen> {
       for (final k in keys) ...[
         SliverToBoxAdapter(
           child: SectionHeader(
-            k.isEmpty
-                ? (byCategory ? 'Ohne Kategorie' : 'Ohne Lagerort')
-                : k,
+            k.isEmpty ? (byCategory ? 'Ohne Kategorie' : 'Ohne Lagerort') : k,
             icon: byCategory ? categoryIcon(k) : Icons.place_outlined,
             trailing: '${groups[k]!.length}',
           ),
@@ -303,7 +364,8 @@ class _ItemsScreenState extends State<ItemsScreen> {
             return ItemTile(
               item: item,
               showCategory: !byCategory,
-              onTap: () => openItem(context, item.id),
+              selected: wide && item.id == _selectedId,
+              onTap: () => _open(context, item.id),
             );
           },
         ),
@@ -312,9 +374,12 @@ class _ItemsScreenState extends State<ItemsScreen> {
   }
 
   Future<void> _create(BuildContext context) async {
-    final item = await Navigator.of(context).push<Item>(MaterialPageRoute(
-        builder: (_) => ItemEditScreen(presetCategory: _category)));
-    if (item != null && context.mounted) openItem(context, item.id);
+    final item = await Navigator.of(context).push<Item>(
+      MaterialPageRoute(
+        builder: (_) => ItemEditScreen(presetCategory: _category),
+      ),
+    );
+    if (item != null && context.mounted) _open(context, item.id);
   }
 }
 
@@ -338,11 +403,15 @@ class _StatusChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Material(
-        color: selected ? color.withValues(alpha: 0.22) : color.withValues(alpha: 0.10),
+        color: selected
+            ? color.withValues(alpha: 0.22)
+            : color.withValues(alpha: 0.10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
-              color: selected ? color : Colors.transparent, width: 1.2),
+            color: selected ? color : Colors.transparent,
+            width: 1.2,
+          ),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -354,9 +423,11 @@ class _StatusChip extends StatelessWidget {
               children: [
                 Icon(icon, size: 18, color: color),
                 const SizedBox(width: 6),
-                Text(label,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: color, fontWeight: FontWeight.w600)),
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: color, fontWeight: FontWeight.w600),
+                ),
                 if (selected) ...[
                   const SizedBox(width: 4),
                   Icon(Icons.close, size: 16, color: color),

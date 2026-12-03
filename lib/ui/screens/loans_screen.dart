@@ -34,10 +34,12 @@ class _LoansScreenState extends State<LoansScreen> {
               tooltip: 'Verlauf leeren',
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: () async {
-                final ok = await confirm(context,
-                    title: 'Verlauf leeren?',
-                    message: 'Alle zurückgegebenen Ausleihen werden entfernt.',
-                    action: 'Leeren');
+                final ok = await confirm(
+                  context,
+                  title: 'Verlauf leeren?',
+                  message: 'Alle zurückgegebenen Ausleihen werden entfernt.',
+                  action: 'Leeren',
+                );
                 if (ok) await store.clearReturnedLoans();
               },
             ),
@@ -51,13 +53,15 @@ class _LoansScreenState extends State<LoansScreen> {
               child: SegmentedButton<bool>(
                 segments: [
                   ButtonSegment(
-                      value: false,
-                      icon: const Icon(Icons.outbox_outlined),
-                      label: Text('Offen (${store.openLoans.length})')),
+                    value: false,
+                    icon: const Icon(Icons.outbox_outlined),
+                    label: Text('Offen (${store.openLoans.length})'),
+                  ),
                   const ButtonSegment(
-                      value: true,
-                      icon: Icon(Icons.history),
-                      label: Text('Verlauf')),
+                    value: true,
+                    icon: Icon(Icons.history),
+                    label: Text('Verlauf'),
+                  ),
                 ],
                 selected: {_history},
                 onSelectionChanged: (s) => setState(() => _history = s.first),
@@ -80,8 +84,11 @@ class _LoansScreenState extends State<LoansScreen> {
 }
 
 Future<void> _newLoan(BuildContext context, {String? borrower}) async {
-  final item = await Navigator.of(context).push<Item>(MaterialPageRoute(
-      builder: (_) => const ItemPickerScreen(title: 'Was wird ausgeliehen?')));
+  final item = await Navigator.of(context).push<Item>(
+    MaterialPageRoute(
+      builder: (_) => const ItemPickerScreen(title: 'Was wird ausgeliehen?'),
+    ),
+  );
   if (item == null || !context.mounted) return;
   if (context.read<Store>().availableQuantity(item) < 1) {
     showMessage(context, '«${item.name}» ist nicht mehr verfügbar.');
@@ -101,7 +108,8 @@ class _OpenLoans extends StatelessWidget {
       return EmptyState(
         icon: Icons.outbox_outlined,
         title: 'Nichts ausgeliehen',
-        message: 'Hier siehst du, welches Material z.B. im Lager oder bei '
+        message:
+            'Hier siehst du, welches Material z.B. im Lager oder bei '
             'einer Gruppe ist.',
         action: FilledButton.icon(
           onPressed: () => _newLoan(context),
@@ -117,7 +125,7 @@ class _OpenLoans extends StatelessWidget {
     final names = groups.keys.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      padding: EdgeInsets.fromLTRB(pageSide(context), 8, pageSide(context), 96),
       children: [
         for (final n in names) ...[
           _BorrowerCard(borrower: n, loans: groups[n]!),
@@ -171,15 +179,21 @@ class _BorrowerCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(borrower,
-                          style: theme.textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
+                      Text(
+                        borrower,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       Text(
                         '${loans.length} Material · $total Stück'
                         '${overdue ? ' · überfällig' : ''}',
                         style: theme.textTheme.bodySmall?.copyWith(
-                            color: overdue ? scheme.error : scheme.onSurfaceVariant,
-                            fontWeight: overdue ? FontWeight.w600 : null),
+                          color: overdue
+                              ? scheme.error
+                              : scheme.onSurfaceVariant,
+                          fontWeight: overdue ? FontWeight.w600 : null,
+                        ),
                       ),
                     ],
                   ),
@@ -190,37 +204,49 @@ class _BorrowerCard extends StatelessWidget {
                       case 'add':
                         await _newLoan(context, borrower: borrower);
                       case 'share':
-                        await SharePlus.instance.share(ShareParams(
-                            text: _packingList(store), subject: borrower));
+                        await SharePlus.instance.share(
+                          ShareParams(
+                            text: _packingList(store),
+                            subject: borrower,
+                          ),
+                        );
                       case 'return':
-                        final ok = await confirm(context,
-                            title: 'Alles zurück?',
-                            message:
-                                'Alle ${loans.length} Ausleihen von «$borrower» als zurückgegeben markieren?',
-                            action: 'Alles zurück',
-                            destructive: false);
+                        final ok = await confirm(
+                          context,
+                          title: 'Alles zurück?',
+                          message:
+                              'Alle ${loans.length} Ausleihen von «$borrower» als zurückgegeben markieren?',
+                          action: 'Alles zurück',
+                          destructive: false,
+                        );
                         if (ok) await store.returnAllFor(borrower);
                     }
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(
-                        value: 'add',
-                        child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.add),
-                            title: Text('Material hinzufügen'))),
+                      value: 'add',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.add),
+                        title: Text('Material hinzufügen'),
+                      ),
+                    ),
                     PopupMenuItem(
-                        value: 'share',
-                        child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.share_outlined),
-                            title: Text('Liste teilen'))),
+                      value: 'share',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.share_outlined),
+                        title: Text('Liste teilen'),
+                      ),
+                    ),
                     PopupMenuItem(
-                        value: 'return',
-                        child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(Icons.assignment_return_outlined),
-                            title: Text('Alles zurück'))),
+                      value: 'return',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.assignment_return_outlined),
+                        title: Text('Alles zurück'),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -253,17 +279,24 @@ class _LoanTile extends StatelessWidget {
     return ListTile(
       onTap: () => openItem(context, item.id),
       leading: ItemThumb(item: item, size: 44),
-      title: Text('${loan.quantity}× ${item.name}',
-          maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        '${loan.quantity}× ${item.name}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: details.isEmpty
           ? null
-          : Text(details,
+          : Text(
+              details,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: overdue
                   ? TextStyle(
-                      color: theme.colorScheme.error, fontWeight: FontWeight.w600)
-                  : null),
+                      color: theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
       trailing: IconButton(
         tooltip: 'Zurückgeben',
         icon: const Icon(Icons.assignment_return_outlined),
@@ -300,7 +333,8 @@ class _History extends StatelessWidget {
               : ItemThumb(item: item, size: 44),
           title: Text('${l.quantity}× ${item?.name ?? 'Gelöschtes Material'}'),
           subtitle: Text(
-              '${l.borrower} · ${formatDate(l.since)} – ${formatDate(l.returnedAt!)}'),
+            '${l.borrower} · ${formatDate(l.since)} – ${formatDate(l.returnedAt!)}',
+          ),
           onTap: item == null ? null : () => openItem(context, item.id),
         );
       },

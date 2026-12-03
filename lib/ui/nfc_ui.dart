@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:nfc_manager/nfc_manager.dart';
 import 'package:provider/provider.dart';
 
 import '../data/store.dart';
 import '../models/item.dart';
+import '../platform.dart';
 import '../services/nfc_service.dart';
 import 'screens/item_detail_screen.dart';
 import 'screens/item_edit_screen.dart';
@@ -23,14 +22,18 @@ Future<bool> ensureNfcReady(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.nfc),
       title: Text(disabled ? 'NFC ist ausgeschaltet' : 'Kein NFC verfügbar'),
-      content: Text(disabled
-          ? 'Bitte schalte NFC in den Einstellungen deines Handys ein '
-              '(meist unter «Verbindungen» oder im Schnellmenü).'
-          : 'Dieses Gerät unterstützt kein NFC. Alle anderen Funktionen '
-              'der App kannst du trotzdem nutzen.'),
+      content: Text(
+        disabled
+            ? 'Bitte schalte NFC in den Einstellungen deines Handys ein '
+                  '(meist unter «Verbindungen» oder im Schnellmenü).'
+            : 'Dieses Gerät unterstützt kein NFC. Alle anderen Funktionen '
+                  'der App kannst du trotzdem nutzen.',
+      ),
       actions: [
         FilledButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('OK'),
+        ),
       ],
     ),
   );
@@ -47,7 +50,7 @@ Future<T?> _runNfc<T>(
 }) async {
   if (!await ensureNfcReady(context)) return null;
   if (!context.mounted) return null;
-  if (Platform.isIOS) return action();
+  if (isIOS) return action();
 
   final nav = Navigator.of(context);
   var sheetOpen = true;
@@ -78,8 +81,9 @@ class _NfcSheet extends StatefulWidget {
 class _NfcSheetState extends State<_NfcSheet>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1400))
-    ..repeat();
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
 
   @override
   void dispose() {
@@ -97,9 +101,12 @@ class _NfcSheetState extends State<_NfcSheet>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(widget.title,
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              widget.title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 24),
             SizedBox(
               width: 140,
@@ -127,8 +134,14 @@ class _NfcSheetState extends State<_NfcSheet>
                         width: 76,
                         height: 76,
                         decoration: BoxDecoration(
-                            shape: BoxShape.circle, color: scheme.primary),
-                        child: Icon(Icons.nfc, size: 40, color: scheme.onPrimary),
+                          shape: BoxShape.circle,
+                          color: scheme.primary,
+                        ),
+                        child: Icon(
+                          Icons.nfc,
+                          size: 40,
+                          color: scheme.onPrimary,
+                        ),
                       ),
                     ],
                   );
@@ -136,10 +149,13 @@ class _NfcSheetState extends State<_NfcSheet>
               ),
             ),
             const SizedBox(height: 20),
-            Text(widget.hint,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyLarge
-                    ?.copyWith(color: scheme.onSurfaceVariant)),
+            Text(
+              widget.hint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: 20),
             OutlinedButton(
               onPressed: () => Navigator.pop(context),
@@ -159,7 +175,8 @@ Future<bool> writeTagForItem(BuildContext context, Item item) async {
     final result = await _runNfc(
       context,
       title: 'Sticker beschreiben',
-      hint: 'Halte den NFC-Sticker an die Rückseite deines Handys, '
+      hint:
+          'Halte den NFC-Sticker an die Rückseite deines Handys, '
           'um ihn mit «${item.name}» zu verknüpfen.',
       action: () => NfcService.instance.writeItem(item.id),
     );
@@ -169,10 +186,9 @@ Future<bool> writeTagForItem(BuildContext context, Item item) async {
     }
     if (!context.mounted) return true;
     showMessage(
-        context,
-        result.written
-            ? 'Sticker beschrieben und mit «${item.name}» verknüpft.'
-            : 'Sticker ist schreibgeschützt, wurde aber über seine Kennung verknüpft.');
+      context,
+      result.written ? 'Sticker beschrieben und mit «${item.name}» verknüpft.' : 'Sticker ist schreibgeschützt, wurde aber über seine Kennung verknüpft.',
+    );
     return true;
   } on NfcException catch (e) {
     if (context.mounted) showMessage(context, e.message);
@@ -214,8 +230,9 @@ Future<void> scanAndOpen(BuildContext context) async {
 }
 
 void openItem(BuildContext context, String itemId) {
-  Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ItemDetailScreen(itemId: itemId)));
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => ItemDetailScreen(itemId: itemId)),
+  );
 }
 
 Future<void> _handleUnknownTag(BuildContext context, NfcScan scan) async {
@@ -235,18 +252,22 @@ Future<void> _handleUnknownTag(BuildContext context, NfcScan scan) async {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(foreign ? 'Material nicht gefunden' : 'Neuer Sticker',
-                      style: theme.textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    foreign ? 'Material nicht gefunden' : 'Neuer Sticker',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     foreign
                         ? 'Dieser Sticker gehört zu einem Material, das auf '
-                            'diesem Handy nicht erfasst ist. Importiere ein '
-                            'aktuelles Backup oder ordne ihn neu zu.'
+                              'diesem Handy nicht erfasst ist. Importiere ein '
+                              'aktuelles Backup oder ordne ihn neu zu.'
                         : 'Dieser Sticker ist noch keinem Material zugeordnet.',
                     style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant),
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -254,7 +275,9 @@ Future<void> _handleUnknownTag(BuildContext context, NfcScan scan) async {
             ListTile(
               leading: const Icon(Icons.add_circle_outline),
               title: const Text('Neues Material erfassen'),
-              subtitle: const Text('Sticker wird mit dem neuen Material verknüpft'),
+              subtitle: const Text(
+                'Sticker wird mit dem neuen Material verknüpft',
+              ),
               onTap: () => Navigator.pop(ctx, 'new'),
             ),
             ListTile(
@@ -273,11 +296,13 @@ Future<void> _handleUnknownTag(BuildContext context, NfcScan scan) async {
 
   Item? item;
   if (choice == 'new') {
-    item = await Navigator.of(context).push<Item>(MaterialPageRoute(
-        builder: (_) => ItemEditScreen(presetNfcUid: scan.uid)));
-  } else {
     item = await Navigator.of(context).push<Item>(
-        MaterialPageRoute(builder: (_) => const ItemPickerScreen()));
+      MaterialPageRoute(builder: (_) => ItemEditScreen(presetNfcUid: scan.uid)),
+    );
+  } else {
+    item = await Navigator.of(
+      context,
+    ).push<Item>(MaterialPageRoute(builder: (_) => const ItemPickerScreen()));
     if (item != null && scan.uid != null) await store.linkNfc(item, scan.uid!);
   }
   if (item == null || !context.mounted) return;
@@ -285,7 +310,8 @@ Future<void> _handleUnknownTag(BuildContext context, NfcScan scan) async {
   final write = await confirm(
     context,
     title: 'Sticker beschreiben?',
-    message: 'Damit der Sticker auf jedem Handy mit dieser App erkannt wird '
+    message:
+        'Damit der Sticker auf jedem Handy mit dieser App erkannt wird '
         '(und die App direkt öffnet), wird die Material-Kennung darauf '
         'gespeichert. Halte dazu den Sticker nochmals ans Handy.',
     action: 'Beschreiben',

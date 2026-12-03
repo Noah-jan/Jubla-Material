@@ -1,11 +1,11 @@
-import 'dart:io';
-
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../data/store.dart';
 import '../../models/item.dart';
+import '../../platform.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -43,7 +43,8 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
   void initState() {
     super.initState();
     final store = context.read<Store>();
-    _draft = widget.item?.copy() ??
+    _draft =
+        widget.item?.copy() ??
         Item(
           id: store.newId(),
           name: '',
@@ -68,36 +69,47 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
 
   Future<void> _pickPhoto() async {
     final hasPhoto = _draft.photo != null;
-    final source = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Foto aufnehmen'),
-              onTap: () => Navigator.pop(ctx, 'camera'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Aus Galerie wählen'),
-              onTap: () => Navigator.pop(ctx, 'gallery'),
-            ),
-            if (hasPhoto)
-              ListTile(
-                leading: Icon(Icons.delete_outline,
-                    color: Theme.of(ctx).colorScheme.error),
-                title: Text('Foto entfernen',
-                    style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
-                onTap: () => Navigator.pop(ctx, 'remove'),
+    final source = (!cameraSupported && !hasPhoto)
+        ? 'gallery'
+        : await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (ctx) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (cameraSupported)
+                    ListTile(
+                      leading: const Icon(Icons.photo_camera_outlined),
+                      title: const Text('Foto aufnehmen'),
+                      onTap: () => Navigator.pop(ctx, 'camera'),
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: Text(
+                      cameraSupported ? 'Aus Galerie wählen' : 'Bild auswählen',
+                    ),
+                    onTap: () => Navigator.pop(ctx, 'gallery'),
+                  ),
+                  if (hasPhoto)
+                    ListTile(
+                      leading: Icon(
+                        Icons.delete_outline,
+                        color: Theme.of(ctx).colorScheme.error,
+                      ),
+                      title: Text(
+                        'Foto entfernen',
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.error,
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(ctx, 'remove'),
+                    ),
+                  const SizedBox(height: 8),
+                ],
               ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
+            ),
+          );
     if (source == null || !mounted) return;
     if (source == 'remove') {
       setState(() => _draft.photo = null);
@@ -111,7 +123,12 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
         imageQuality: 82,
       );
       if (file == null || !mounted) return;
-      final name = await context.read<Store>().importPhoto(file.path);
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final name = await context.read<Store>().importPhoto(
+        bytes,
+        extension: p.extension(file.name),
+      );
       _tempPhotos.add(name);
       setState(() => _draft.photo = name);
     } catch (e) {
@@ -144,8 +161,12 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
   }
 
   Future<void> _addCategory() async {
-    final name = await askText(context,
-        title: 'Neue Kategorie', hint: 'z.B. Pioniermaterial', confirm: 'Hinzufügen');
+    final name = await askText(
+      context,
+      title: 'Neue Kategorie',
+      hint: 'z.B. Pioniermaterial',
+      confirm: 'Hinzufügen',
+    );
     if (name == null || name.isEmpty || !mounted) return;
     await context.read<Store>().addCategory(name);
     setState(() => _draft.category = name);
@@ -158,7 +179,8 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
     final scheme = theme.colorScheme;
     final categories = [
       ...store.categories,
-      if (_draft.category.isNotEmpty && !store.categories.contains(_draft.category))
+      if (_draft.category.isNotEmpty &&
+          !store.categories.contains(_draft.category))
         _draft.category,
     ];
 
@@ -182,14 +204,9 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
         body: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: EdgeInsets.fromLTRB(_side(context), 8, _side(context), 32),
             children: [
-              _PhotoBox(
-                file: _draft.photo == null
-                    ? null
-                    : File('${store.photoDir.path}/${_draft.photo}'),
-                onTap: _pickPhoto,
-              ),
+              _PhotoBox(photo: _draft.photo, onTap: _pickPhoto),
               const SizedBox(height: 20),
               TextFormField(
                 controller: _name,
@@ -209,7 +226,9 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      initialValue: _draft.category.isEmpty ? null : _draft.category,
+                      initialValue: _draft.category.isEmpty
+                          ? null
+                          : _draft.category,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Kategorie'),
                       items: [
@@ -217,15 +236,22 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
                         for (final c in categories)
                           DropdownMenuItem(
                             value: c,
-                            child: Row(children: [
-                              Icon(categoryIcon(c), size: 18),
-                              const SizedBox(width: 10),
-                              Flexible(
-                                  child: Text(c, overflow: TextOverflow.ellipsis)),
-                            ]),
+                            child: Row(
+                              children: [
+                                Icon(categoryIcon(c), size: 18),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    c,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                       ],
-                      onChanged: (v) => setState(() => _draft.category = v ?? ''),
+                      onChanged: (v) =>
+                          setState(() => _draft.category = v ?? ''),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -237,7 +263,10 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              _LocationField(controller: _location, suggestions: store.locations),
+              _LocationField(
+                controller: _location,
+                suggestions: store.locations,
+              ),
               const SizedBox(height: 20),
               _Section(
                 title: 'Menge',
@@ -268,21 +297,25 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Mindestbestand',
-                                  style: theme.textTheme.titleSmall),
+                              Text(
+                                'Mindestbestand',
+                                style: theme.textTheme.titleSmall,
+                              ),
                               Text(
                                 _draft.minQuantity == 0
                                     ? 'Keine Warnung'
                                     : 'Warnung unter ${_draft.minQuantity} ${_unit.text}',
-                                style: theme.textTheme.bodySmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                             ],
                           ),
                         ),
                         QuantityStepper(
                           value: _draft.minQuantity,
-                          onChanged: (v) => setState(() => _draft.minQuantity = v),
+                          onChanged: (v) =>
+                              setState(() => _draft.minQuantity = v),
                         ),
                       ],
                     ),
@@ -298,8 +331,11 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
                   children: [
                     for (final c in ItemCondition.values)
                       ChoiceChip(
-                        avatar: Icon(conditionIcon(c),
-                            size: 18, color: conditionColor(context, c)),
+                        avatar: Icon(
+                          conditionIcon(c),
+                          size: 18,
+                          color: conditionColor(context, c),
+                        ),
                         label: Text(c.label),
                         selected: _draft.condition == c,
                         showCheckmark: false,
@@ -337,40 +373,49 @@ class _ItemEditScreenState extends State<ItemEditScreen> {
   }
 }
 
+/// Seitenabstand, damit das Formular auf grossen Bildschirmen nicht zu breit wird.
+double _side(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  return w > 752 ? (w - 720) / 2 : 16;
+}
+
 class _PhotoBox extends StatelessWidget {
-  const _PhotoBox({required this.file, required this.onTap});
-  final File? file;
+  const _PhotoBox({required this.photo, required this.onTap});
+  final String? photo;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return AspectRatio(
-      aspectRatio: 16 / 10,
+      aspectRatio: isWide(context) ? 2.4 : 16 / 10,
       child: Material(
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: file == null
+          child: photo == null
               ? Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.add_a_photo_outlined,
-                        size: 40, color: scheme.primary),
+                    Icon(
+                      Icons.add_a_photo_outlined,
+                      size: 40,
+                      color: scheme.primary,
+                    ),
                     const SizedBox(height: 8),
-                    Text('Foto hinzufügen',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(color: scheme.primary)),
+                    Text(
+                      'Foto hinzufügen',
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(color: scheme.primary),
+                    ),
                   ],
                 )
               : Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.file(file!, fit: BoxFit.cover),
+                    StoredPhoto(name: photo!),
                     Positioned(
                       right: 12,
                       bottom: 12,
@@ -413,8 +458,9 @@ class _LocationFieldState extends State<_LocationField> {
       focusNode: _focus,
       optionsBuilder: (value) {
         final q = value.text.trim().toLowerCase();
-        return widget.suggestions
-            .where((s) => s.toLowerCase().contains(q) && s != value.text.trim());
+        return widget.suggestions.where(
+          (s) => s.toLowerCase().contains(q) && s != value.text.trim(),
+        );
       },
       fieldViewBuilder: (context, ctrl, focus, onSubmit) => TextFormField(
         controller: ctrl,
@@ -433,8 +479,9 @@ class _LocationFieldState extends State<_LocationField> {
           borderRadius: BorderRadius.circular(12),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-                maxHeight: 240,
-                maxWidth: MediaQuery.of(context).size.width - 32),
+              maxHeight: 240,
+              maxWidth: MediaQuery.of(context).size.width - 32,
+            ),
             child: ListView(
               padding: EdgeInsets.zero,
               shrinkWrap: true,
@@ -467,10 +514,13 @@ class _Section extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 12),
             child,
           ],

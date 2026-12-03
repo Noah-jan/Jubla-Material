@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:nfc_manager/ndef_record.dart';
@@ -8,6 +7,8 @@ import 'package:nfc_manager/nfc_manager.dart';
 import 'package:nfc_manager/nfc_manager_android.dart' as android;
 import 'package:nfc_manager/nfc_manager_ios.dart' as ios;
 import 'package:nfc_manager_ndef/nfc_manager_ndef.dart';
+
+import '../platform.dart';
 
 /// URI-Schema, das auf die Sticker geschrieben wird:
 /// `jublamaterial://item/<id>`
@@ -69,29 +70,61 @@ String hexId(Uint8List bytes) => bytes
 /// ein Application Record, damit beim Scannen direkt diese App öffnet.
 NdefMessage buildItemMessage(String itemId) {
   final uri = utf8.encode(itemUri(itemId));
-  return NdefMessage(records: [
-    NdefRecord(
-      typeNameFormat: TypeNameFormat.wellKnown,
-      type: Uint8List.fromList([0x55]), // 'U'
-      identifier: Uint8List(0),
-      payload: Uint8List.fromList([0x00, ...uri]), // 0x00 = kein Präfix
-    ),
-    NdefRecord(
-      typeNameFormat: TypeNameFormat.external,
-      type: Uint8List.fromList(utf8.encode('android.com:pkg')),
-      identifier: Uint8List(0),
-      payload: Uint8List.fromList(utf8.encode(androidPackage)),
-    ),
-  ]);
+  return NdefMessage(
+    records: [
+      NdefRecord(
+        typeNameFormat: TypeNameFormat.wellKnown,
+        type: Uint8List.fromList([0x55]), // 'U'
+        identifier: Uint8List(0),
+        payload: Uint8List.fromList([0x00, ...uri]), // 0x00 = kein Präfix
+      ),
+      NdefRecord(
+        typeNameFormat: TypeNameFormat.external,
+        type: Uint8List.fromList(utf8.encode('android.com:pkg')),
+        identifier: Uint8List(0),
+        payload: Uint8List.fromList(utf8.encode(androidPackage)),
+      ),
+    ],
+  );
 }
 
 const _uriPrefixes = [
-  '', 'http://www.', 'https://www.', 'http://', 'https://', 'tel:', 'mailto:',
-  'ftp://anonymous:anonymous@', 'ftp://ftp.', 'ftps://', 'sftp://', 'smb://',
-  'nfs://', 'ftp://', 'dav://', 'news:', 'telnet://', 'imap:', 'rtsp://',
-  'urn:', 'pop:', 'sip:', 'sips:', 'tftp:', 'btspp://', 'btl2cap://',
-  'btgoep://', 'tcpobex://', 'irdaobex://', 'file://', 'urn:epc:id:',
-  'urn:epc:tag:', 'urn:epc:pat:', 'urn:epc:raw:', 'urn:epc:', 'urn:nfc:',
+  '',
+  'http://www.',
+  'https://www.',
+  'http://',
+  'https://',
+  'tel:',
+  'mailto:',
+  'ftp://anonymous:anonymous@',
+  'ftp://ftp.',
+  'ftps://',
+  'sftp://',
+  'smb://',
+  'nfs://',
+  'ftp://',
+  'dav://',
+  'news:',
+  'telnet://',
+  'imap:',
+  'rtsp://',
+  'urn:',
+  'pop:',
+  'sip:',
+  'sips:',
+  'tftp:',
+  'btspp://',
+  'btl2cap://',
+  'btgoep://',
+  'tcpobex://',
+  'irdaobex://',
+  'file://',
+  'urn:epc:id:',
+  'urn:epc:tag:',
+  'urn:epc:pat:',
+  'urn:epc:raw:',
+  'urn:epc:',
+  'urn:nfc:',
 ];
 
 /// Sucht in einer NDEF-Nachricht nach einer Material-URI dieser App.
@@ -103,7 +136,8 @@ String? itemIdFromMessage(NdefMessage message) {
         r.payload.isNotEmpty) {
       final code = r.payload[0];
       final prefix = code < _uriPrefixes.length ? _uriPrefixes[code] : '';
-      final uri = prefix + utf8.decode(r.payload.sublist(1), allowMalformed: true);
+      final uri =
+          prefix + utf8.decode(r.payload.sublist(1), allowMalformed: true);
       final id = itemIdFromUri(uri);
       if (id != null) return id;
     }
@@ -126,7 +160,7 @@ class NfcService {
   Completer<Object?>? _pending;
 
   Future<NfcAvailability> availability() async {
-    if (!(Platform.isAndroid || Platform.isIOS)) {
+    if (!nfcSupported) {
       return NfcAvailability.unsupported;
     }
     try {
@@ -185,7 +219,8 @@ class NfcService {
           try {
             await NfcManager.instance.stopSession(errorMessageIos: msg);
           } catch (_) {}
-          if (!completer.isCompleted) completer.completeError(NfcException(msg));
+          if (!completer.isCompleted)
+            completer.completeError(NfcException(msg));
         }
       },
     );
@@ -196,57 +231,58 @@ class NfcService {
 
   /// Wartet auf einen Sticker und liest ihn. Gibt null zurück, wenn abgebrochen.
   Future<NfcScan?> scan() => _session<NfcScan>(
-        iosPrompt: 'Halte das iPhone an den NFC-Sticker.',
-        iosSuccess: 'Sticker erkannt',
-        onTag: (tag) async {
-          final uid = _uid(tag);
-          String? itemId;
-          final ndef = Ndef.from(tag);
-          if (ndef != null) {
-            var msg = ndef.cachedMessage;
-            if (msg == null) {
-              try {
-                msg = await ndef.read();
-              } catch (_) {}
-            }
-            if (msg != null) itemId = itemIdFromMessage(msg);
-          }
-          if (uid == null && itemId == null) {
-            throw const NfcException('Dieser Sticker wird nicht unterstützt.');
-          }
-          return NfcScan(itemId: itemId, uid: uid);
-        },
-      );
+    iosPrompt: 'Halte das iPhone an den NFC-Sticker.',
+    iosSuccess: 'Sticker erkannt',
+    onTag: (tag) async {
+      final uid = _uid(tag);
+      String? itemId;
+      final ndef = Ndef.from(tag);
+      if (ndef != null) {
+        var msg = ndef.cachedMessage;
+        if (msg == null) {
+          try {
+            msg = await ndef.read();
+          } catch (_) {}
+        }
+        if (msg != null) itemId = itemIdFromMessage(msg);
+      }
+      if (uid == null && itemId == null) {
+        throw const NfcException('Dieser Sticker wird nicht unterstützt.');
+      }
+      return NfcScan(itemId: itemId, uid: uid);
+    },
+  );
 
   /// Schreibt die Material-ID auf einen Sticker. Gibt null zurück, wenn abgebrochen.
   Future<NfcWriteResult?> writeItem(String itemId) => _session<NfcWriteResult>(
-        iosPrompt: 'Halte das iPhone an den Sticker, um ihn zu beschreiben.',
-        iosSuccess: 'Sticker beschrieben',
-        onTag: (tag) async {
-          final uid = _uid(tag);
-          final message = buildItemMessage(itemId);
-          final ndef = Ndef.from(tag);
-          if (ndef != null) {
-            if (!ndef.isWritable) {
-              if (uid == null) {
-                throw const NfcException('Der Sticker ist schreibgeschützt.');
-              }
-              return NfcWriteResult(uid: uid, written: false);
-            }
-            if (ndef.maxSize > 0 && message.byteLength > ndef.maxSize) {
-              throw const NfcException(
-                  'Der Sticker hat zu wenig Speicher. Bitte einen NTAG213/215/216 verwenden.');
-            }
-            await ndef.write(message: message);
-            return NfcWriteResult(uid: uid, written: true);
+    iosPrompt: 'Halte das iPhone an den Sticker, um ihn zu beschreiben.',
+    iosSuccess: 'Sticker beschrieben',
+    onTag: (tag) async {
+      final uid = _uid(tag);
+      final message = buildItemMessage(itemId);
+      final ndef = Ndef.from(tag);
+      if (ndef != null) {
+        if (!ndef.isWritable) {
+          if (uid == null) {
+            throw const NfcException('Der Sticker ist schreibgeschützt.');
           }
-          final formatable = android.NdefFormatableAndroid.from(tag);
-          if (formatable != null) {
-            await formatable.format(message);
-            return NfcWriteResult(uid: uid, written: true);
-          }
-          if (uid != null) return NfcWriteResult(uid: uid, written: false);
-          throw const NfcException('Dieser Sticker wird nicht unterstützt.');
-        },
-      );
+          return NfcWriteResult(uid: uid, written: false);
+        }
+        if (ndef.maxSize > 0 && message.byteLength > ndef.maxSize) {
+          throw const NfcException(
+            'Der Sticker hat zu wenig Speicher. Bitte einen NTAG213/215/216 verwenden.',
+          );
+        }
+        await ndef.write(message: message);
+        return NfcWriteResult(uid: uid, written: true);
+      }
+      final formatable = android.NdefFormatableAndroid.from(tag);
+      if (formatable != null) {
+        await formatable.format(message);
+        return NfcWriteResult(uid: uid, written: true);
+      }
+      if (uid != null) return NfcWriteResult(uid: uid, written: false);
+      throw const NfcException('Dieser Sticker wird nicht unterstützt.');
+    },
+  );
 }

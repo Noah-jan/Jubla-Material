@@ -12,8 +12,10 @@ enum ItemCondition {
 
   bool get needsAttention => this == repair || this == broken;
 
-  static ItemCondition fromKey(String? key) => ItemCondition.values
-      .firstWhere((c) => c.key == key, orElse: () => ItemCondition.good);
+  static ItemCondition fromKey(String? key) => ItemCondition.values.firstWhere(
+    (c) => c.key == key,
+    orElse: () => ItemCondition.good,
+  );
 }
 
 /// Ein Material (Gegenstand oder Verbrauchsmaterial) im Lager.
@@ -32,8 +34,8 @@ class Item {
     this.nfcUid,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
+  }) : createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
 
   final String id;
   String name;
@@ -64,34 +66,34 @@ class Item {
   Item copy() => Item.fromJson(toJson());
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'category': category,
-        'location': location,
-        'quantity': quantity,
-        'unit': unit,
-        'minQuantity': minQuantity,
-        'condition': condition.key,
-        'notes': notes,
-        'photo': photo,
-        'nfcUid': nfcUid,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'category': category,
+    'location': location,
+    'quantity': quantity,
+    'unit': unit,
+    'minQuantity': minQuantity,
+    'condition': condition.key,
+    'notes': notes,
+    'photo': photo,
+    'nfcUid': nfcUid,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 
   factory Item.fromJson(Map<String, dynamic> json) => Item(
-        id: json['id'] as String,
-        name: json['name'] as String? ?? '',
-        category: json['category'] as String? ?? '',
-        location: json['location'] as String? ?? '',
-        quantity: (json['quantity'] as num?)?.toInt() ?? 0,
-        unit: json['unit'] as String? ?? 'Stk.',
-        minQuantity: (json['minQuantity'] as num?)?.toInt() ?? 0,
-        condition: ItemCondition.fromKey(json['condition'] as String?),
-        notes: json['notes'] as String? ?? '',
-        photo: json['photo'] as String?,
-        nfcUid: json['nfcUid'] as String?,
-        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
-        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
-      );
+    id: json['id'] as String,
+    name: json['name'] as String? ?? '',
+    category: json['category'] as String? ?? '',
+    location: json['location'] as String? ?? '',
+    quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+    unit: json['unit'] as String? ?? 'Stk.',
+    minQuantity: (json['minQuantity'] as num?)?.toInt() ?? 0,
+    condition: ItemCondition.fromKey(json['condition'] as String?),
+    notes: json['notes'] as String? ?? '',
+    photo: json['photo'] as String?,
+    nfcUid: json['nfcUid'] as String?,
+    createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+    updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+  );
 }

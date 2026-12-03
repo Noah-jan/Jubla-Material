@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../data/store.dart';
 import '../../models/item.dart';
 import '../../models/loan.dart';
+import '../../platform.dart';
 import '../nfc_ui.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -11,8 +12,17 @@ import 'item_edit_screen.dart';
 import 'lend_sheet.dart';
 
 class ItemDetailScreen extends StatelessWidget {
-  const ItemDetailScreen({super.key, required this.itemId});
+  const ItemDetailScreen({
+    super.key,
+    required this.itemId,
+    this.embedded = false,
+    this.onDeleted,
+  });
   final String itemId;
+
+  /// true = rechts neben der Liste angezeigt (grosser Bildschirm).
+  final bool embedded;
+  final VoidCallback? onDeleted;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +30,7 @@ class ItemDetailScreen extends StatelessWidget {
     final item = store.itemById(itemId);
     if (item == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(automaticallyImplyLeading: !embedded),
         body: const EmptyState(
           icon: Icons.help_outline,
           title: 'Material nicht gefunden',
@@ -30,85 +40,154 @@ class ItemDetailScreen extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final photo = store.photoFile(item);
+    final photo = item.photo;
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            expandedHeight: photo != null ? 300 : null,
-            actions: [
-              IconButton(
-                tooltip: 'Bearbeiten',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ItemEditScreen(item: item))),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (v) async {
-                  if (v == 'delete') {
-                    final ok = await confirm(context,
-                        title: 'Material löschen?',
-                        message:
-                            '«${item.name}» wird inklusive Foto und Ausleihen gelöscht.');
-                    if (ok && context.mounted) {
-                      Navigator.pop(context);
-                      await store.deleteItem(item);
-                    }
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.delete_outline),
-                      title: Text('Löschen'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            flexibleSpace: photo == null
-                ? null
-                : FlexibleSpaceBar(
-                    background: GestureDetector(
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => PhotoViewer(
-                              file: photo, heroTag: 'thumb-${item.id}'))),
-                      child: Hero(
-                        tag: 'thumb-${item.id}',
-                        child: Image.file(photo, fit: BoxFit.cover),
+    return HeroMode(
+      enabled: !embedded,
+      child: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final pad = constraints.maxWidth > 792
+                ? (constraints.maxWidth - 760) / 2
+                : 16.0;
+            return CustomScrollView(
+              slivers: [
+                SliverAppBar(
+                  pinned: true,
+                  automaticallyImplyLeading: !embedded,
+                  leading: (photo != null && !embedded)
+                      ? Center(
+                          child: IconButton.filledTonal(
+                            tooltip: 'Zurück',
+                            onPressed: () => Navigator.maybePop(context),
+                            icon: const BackButtonIcon(),
+                          ),
+                        )
+                      : null,
+                  expandedHeight: photo != null ? (embedded ? 360 : 300) : null,
+                  actions: [
+                    IconButton(
+                      tooltip: 'Bearbeiten',
+                      style: photo != null
+                          ? IconButton.styleFrom(
+                              backgroundColor: scheme.secondaryContainer,
+                              foregroundColor: scheme.onSecondaryContainer,
+                            )
+                          : null,
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ItemEditScreen(item: item),
+                        ),
                       ),
                     ),
-                  ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-            sliver: SliverList.list(
-              children: [
-                _Header(item: item),
-                const SizedBox(height: 16),
-                _QuantityCard(item: item),
-                const SizedBox(height: 12),
-                _InfoCard(item: item),
-                const SizedBox(height: 12),
-                _LoanCard(item: item),
-                const SizedBox(height: 12),
-                _NfcCard(item: item),
-                const SizedBox(height: 16),
-                Center(
-                  child: Text(
-                    'Zuletzt geändert am ${formatDate(item.updatedAt)}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 4),
+                    PopupMenuButton<String>(
+                      style: photo != null
+                          ? IconButton.styleFrom(
+                              backgroundColor: scheme.secondaryContainer,
+                              foregroundColor: scheme.onSecondaryContainer,
+                            )
+                          : null,
+                      onSelected: (v) async {
+                        if (v == 'delete') {
+                          final ok = await confirm(
+                            context,
+                            title: 'Material löschen?',
+                            message:
+                                '«${item.name}» wird inklusive Foto und Ausleihen gelöscht.',
+                          );
+                          if (ok && context.mounted) {
+                            if (embedded) {
+                              onDeleted?.call();
+                            } else {
+                              Navigator.pop(context);
+                            }
+                            await store.deleteItem(item);
+                          }
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.delete_outline),
+                            title: Text('Löschen'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  flexibleSpace: photo == null
+                      ? null
+                      : FlexibleSpaceBar(
+                          background: GestureDetector(
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => PhotoViewer(
+                                  photo: photo,
+                                  heroTag: 'thumb-${item.id}',
+                                ),
+                              ),
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Hero(
+                                  tag: 'thumb-${item.id}',
+                                  child: StoredPhoto(name: photo),
+                                ),
+                                // Dunkler Verlauf oben, damit die Symbole lesbar bleiben.
+                                const DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.center,
+                                      colors: [
+                                        Color(0x66000000),
+                                        Color(0x00000000),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(pad, 8, pad, 32),
+                  sliver: SliverList.list(
+                    children: [
+                      _Header(item: item),
+                      const SizedBox(height: 16),
+                      _QuantityCard(item: item),
+                      const SizedBox(height: 12),
+                      _InfoCard(item: item),
+                      const SizedBox(height: 12),
+                      _LoanCard(item: item),
+                      if (nfcSupported) ...[
+                        const SizedBox(height: 12),
+                        _NfcCard(item: item),
+                      ],
+                      const SizedBox(height: 16),
+                      Center(
+                        child: Text(
+                          'Zuletzt geändert am ${formatDate(item.updatedAt)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -121,22 +200,27 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final store = context.read<Store>();
     final color = conditionColor(context, item.condition);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (store.photoFile(item) == null) ...[
-          Hero(tag: 'thumb-${item.id}', child: ItemThumb(item: item, size: 64)),
+        if (item.photo == null) ...[
+          Hero(
+            tag: 'thumb-${item.id}',
+            child: ItemThumb(item: item, size: 64),
+          ),
           const SizedBox(width: 16),
         ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(item.name,
-                  style: theme.textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                item.name,
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -149,10 +233,16 @@ class _Header extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                   Chip(
-                    avatar: Icon(conditionIcon(item.condition),
-                        size: 18, color: color),
+                    avatar: Icon(
+                      conditionIcon(item.condition),
+                      size: 18,
+                      color: color,
+                    ),
                     label: Text(item.condition.label),
-                    labelStyle: TextStyle(color: color, fontWeight: FontWeight.w600),
+                    labelStyle: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
                     side: BorderSide(color: color.withValues(alpha: 0.5)),
                     backgroundColor: color.withValues(alpha: 0.08),
                     visualDensity: VisualDensity.compact,
@@ -192,16 +282,23 @@ class _QuantityCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Bestand', style: theme.textTheme.labelLarge?.copyWith(
-                          color: scheme.onSurfaceVariant)),
+                      Text(
+                        'Bestand',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.baseline,
                         textBaseline: TextBaseline.alphabetic,
                         children: [
-                          Text('${item.quantity}',
-                              style: theme.textTheme.displaySmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: low ? warningColor(context) : null)),
+                          Text(
+                            '${item.quantity}',
+                            style: theme.textTheme.displaySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: low ? warningColor(context) : null,
+                            ),
+                          ),
                           const SizedBox(width: 6),
                           Text(item.unit, style: theme.textTheme.titleMedium),
                         ],
@@ -228,9 +325,13 @@ class _QuantityCard extends StatelessWidget {
             ),
             if (loaned > 0) ...[
               const SizedBox(height: 8),
-              Text('$available verfügbar · $loaned ausgeliehen',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600)),
+              Text(
+                '$available verfügbar · $loaned ausgeliehen',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
             if (low) ...[
               const SizedBox(height: 12),
@@ -242,7 +343,10 @@ class _QuantityCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.warning_amber_rounded, color: warningColor(context)),
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: warningColor(context),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -270,26 +374,44 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    Widget row(IconData icon, String label, String value, {bool muted = false}) =>
-        ListTile(
-          leading: Icon(icon, color: scheme.primary),
-          title: Text(label,
-              style: theme.textTheme.labelMedium
-                  ?.copyWith(color: scheme.onSurfaceVariant)),
-          subtitle: Text(value,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                  color: muted ? scheme.onSurfaceVariant : scheme.onSurface)),
-        );
+    Widget row(
+      IconData icon,
+      String label,
+      String value, {
+      bool muted = false,
+    }) => ListTile(
+      leading: Icon(icon, color: scheme.primary),
+      title: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      subtitle: Text(
+        value,
+        style: theme.textTheme.bodyLarge?.copyWith(
+          color: muted ? scheme.onSurfaceVariant : scheme.onSurface,
+        ),
+      ),
+    );
 
     return Card(
       child: Column(
         children: [
-          row(Icons.place_outlined, 'Lagerort',
-              item.location.isEmpty ? 'Nicht angegeben' : item.location,
-              muted: item.location.isEmpty),
-          row(Icons.flag_outlined, 'Mindestbestand',
-              item.minQuantity == 0 ? 'Keiner' : '${item.minQuantity} ${item.unit}',
-              muted: item.minQuantity == 0),
+          row(
+            Icons.place_outlined,
+            'Lagerort',
+            item.location.isEmpty ? 'Nicht angegeben' : item.location,
+            muted: item.location.isEmpty,
+          ),
+          row(
+            Icons.flag_outlined,
+            'Mindestbestand',
+            item.minQuantity == 0
+                ? 'Keiner'
+                : '${item.minQuantity} ${item.unit}',
+            muted: item.minQuantity == 0,
+          ),
           if (item.notes.isNotEmpty)
             row(Icons.notes_outlined, 'Notizen', item.notes),
         ],
@@ -322,9 +444,12 @@ class _LoanCard extends StatelessWidget {
                   Icon(Icons.outbox_outlined, color: theme.colorScheme.primary),
                   const SizedBox(width: 16),
                   Expanded(
-                    child: Text('Ausleihe',
-                        style: theme.textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    child: Text(
+                      'Ausleihe',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: available > 0
@@ -340,9 +465,12 @@ class _LoanCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(56, 4, 16, 8),
                 child: Text(
-                  available > 0 ? 'Alles an Lager.' : 'Kein Bestand zum Ausleihen.',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  available > 0
+                      ? 'Alles an Lager.'
+                      : 'Kein Bestand zum Ausleihen.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               )
             else
@@ -371,16 +499,24 @@ class _LoanRow extends StatelessWidget {
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: theme.colorScheme.primaryContainer,
-        child: Text('${loan.quantity}',
-            style: TextStyle(
-                color: theme.colorScheme.onPrimaryContainer,
-                fontWeight: FontWeight.w700)),
+        child: Text(
+          '${loan.quantity}',
+          style: TextStyle(
+            color: theme.colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
       title: Text(loan.borrower),
-      subtitle: Text(details,
-          style: overdue
-              ? TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)
-              : null),
+      subtitle: Text(
+        details,
+        style: overdue
+            ? TextStyle(
+                color: theme.colorScheme.error,
+                fontWeight: FontWeight.w600,
+              )
+            : null,
+      ),
       trailing: TextButton(
         onPressed: () => returnLoanFlow(context, loan, item),
         child: const Text('Zurück'),
@@ -406,21 +542,26 @@ class _NfcCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.nfc, color: linked ? scheme.primary : scheme.outline),
+                Icon(
+                  Icons.nfc,
+                  color: linked ? scheme.primary : scheme.outline,
+                ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(linked ? 'NFC-Sticker verknüpft' : 'Kein NFC-Sticker',
-                          style: theme.textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w600)),
                       Text(
-                        linked
-                            ? 'Kennung ${item.nfcUid}'
-                            : 'Klebe einen Sticker ans Material, um es per Scan zu öffnen.',
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
+                        linked ? 'NFC-Sticker verknüpft' : 'Kein NFC-Sticker',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        linked ? 'Kennung ${item.nfcUid}' : 'Klebe einen Sticker ans Material, um es per Scan zu öffnen.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -434,20 +575,24 @@ class _NfcCard extends StatelessWidget {
                   child: FilledButton.tonalIcon(
                     onPressed: () => writeTagForItem(context, item),
                     icon: const Icon(Icons.edit_note),
-                    label: Text(linked ? 'Neu beschreiben' : 'Sticker beschreiben'),
+                    label: Text(
+                      linked ? 'Neu beschreiben' : 'Sticker beschreiben',
+                    ),
                   ),
                 ),
                 if (linked) ...[
                   const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: () async {
-                      final ok = await confirm(context,
-                          title: 'Verknüpfung lösen?',
-                          message:
-                              'Die gespeicherte Sticker-Kennung wird entfernt. Ein bereits '
-                              'beschriebener Sticker zeigt weiterhin auf «${item.name}», '
-                              'bis er für ein anderes Material neu beschrieben wird.',
-                          action: 'Lösen');
+                      final ok = await confirm(
+                        context,
+                        title: 'Verknüpfung lösen?',
+                        message:
+                            'Die gespeicherte Sticker-Kennung wird entfernt. Ein bereits '
+                            'beschriebener Sticker zeigt weiterhin auf «${item.name}», '
+                            'bis er für ein anderes Material neu beschrieben wird.',
+                        action: 'Lösen',
+                      );
                       if (ok && context.mounted) {
                         await context.read<Store>().unlinkNfc(item);
                       }

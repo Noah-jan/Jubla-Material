@@ -34,24 +34,24 @@ class Loan {
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'itemId': itemId,
-        'quantity': quantity,
-        'borrower': borrower,
-        'since': since.toIso8601String(),
-        'due': due?.toIso8601String(),
-        'returnedAt': returnedAt?.toIso8601String(),
-        'note': note,
-      };
+    'id': id,
+    'itemId': itemId,
+    'quantity': quantity,
+    'borrower': borrower,
+    'since': since.toIso8601String(),
+    'due': due?.toIso8601String(),
+    'returnedAt': returnedAt?.toIso8601String(),
+    'note': note,
+  };
 
   factory Loan.fromJson(Map<String, dynamic> json) => Loan(
-        id: json['id'] as String,
-        itemId: json['itemId'] as String,
-        quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-        borrower: json['borrower'] as String? ?? '',
-        since: DateTime.tryParse(json['since'] as String? ?? ''),
-        due: DateTime.tryParse(json['due'] as String? ?? ''),
-        returnedAt: DateTime.tryParse(json['returnedAt'] as String? ?? ''),
-        note: json['note'] as String? ?? '',
-      );
+    id: json['id'] as String,
+    itemId: json['itemId'] as String,
+    quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+    borrower: json['borrower'] as String? ?? '',
+    since: DateTime.tryParse(json['since'] as String? ?? ''),
+    due: DateTime.tryParse(json['due'] as String? ?? ''),
+    returnedAt: DateTime.tryParse(json['returnedAt'] as String? ?? ''),
+    note: json['note'] as String? ?? '',
+  );
 }

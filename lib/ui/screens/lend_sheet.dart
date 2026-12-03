@@ -8,7 +8,11 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// Formular zum Ausleihen eines Materials.
-Future<void> showLendSheet(BuildContext context, Item item, {String? borrower}) {
+Future<void> showLendSheet(
+  BuildContext context,
+  Item item, {
+  String? borrower,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -27,8 +31,9 @@ class _LendSheet extends StatefulWidget {
 }
 
 class _LendSheetState extends State<_LendSheet> {
-  late final TextEditingController _borrower =
-      TextEditingController(text: widget.borrower ?? '');
+  late final TextEditingController _borrower = TextEditingController(
+    text: widget.borrower ?? '',
+  );
   final _note = TextEditingController();
   int _qty = 1;
   DateTime? _due;
@@ -58,23 +63,32 @@ class _LendSheetState extends State<_LendSheet> {
     final theme = Theme.of(context);
     final available = store.availableQuantity(widget.item);
     final suggestions = store.borrowers.take(6).toList();
-    final valid = _borrower.text.trim().isNotEmpty && _qty >= 1 && _qty <= available;
+    final valid =
+        _borrower.text.trim().isNotEmpty && _qty >= 1 && _qty <= available;
 
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('«${widget.item.name}» ausleihen',
-                  style: theme.textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                '«${widget.item.name}» ausleihen',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 4),
-              Text('$available ${widget.item.unit} verfügbar',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              Text(
+                '$available ${widget.item.unit} verfügbar',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 20),
               TextField(
                 controller: _borrower,
@@ -105,7 +119,8 @@ class _LendSheetState extends State<_LendSheet> {
               Row(
                 children: [
                   Expanded(
-                      child: Text('Menge', style: theme.textTheme.titleSmall)),
+                    child: Text('Menge', style: theme.textTheme.titleSmall),
+                  ),
                   QuantityStepper(
                     value: _qty,
                     min: 1,
@@ -125,7 +140,8 @@ class _LendSheetState extends State<_LendSheet> {
                     : IconButton(
                         tooltip: 'Datum entfernen',
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _due = null)),
+                        onPressed: () => setState(() => _due = null),
+                      ),
                 onTap: _pickDue,
               ),
               TextField(
@@ -170,14 +186,22 @@ Future<void> returnLoanFlow(BuildContext context, Loan loan, Item? item) async {
   final store = context.read<Store>();
   var qty = loan.quantity;
   if (loan.quantity > 1) {
-    final v = await askNumber(context, loan.quantity,
-        min: 1, max: loan.quantity, title: 'Wie viele kommen zurück?');
+    final v = await askNumber(
+      context,
+      loan.quantity,
+      min: 1,
+      max: loan.quantity,
+      title: 'Wie viele kommen zurück?',
+    );
     if (v == null) return;
     qty = v;
   }
   await store.returnLoan(loan, quantity: qty);
   if (context.mounted) {
-    showMessage(context,
-        '$qty ${item?.unit ?? 'Stk.'} ${item?.name ?? ''} zurück an Lager.'.trim());
+    showMessage(
+      context,
+      '$qty ${item?.unit ?? 'Stk.'} ${item?.name ?? ''} zurück an Lager.'
+          .trim(),
+    );
   }
 }

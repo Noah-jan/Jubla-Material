@@ -1,13 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../models/item.dart';
 import '../models/loan.dart';
+import 'storage/storage.dart';
 
 const _uuid = Uuid();
 
@@ -36,19 +36,25 @@ class ImportResult {
   final int loans;
 }
 
-/// Zentrale Datenhaltung der App. Alles wird lokal als JSON-Datei plus
-/// Foto-Ordner im App-Verzeichnis gespeichert.
-class Store extends ChangeNotifier {
-  Store(this.baseDir);
+const _dataKey = 'data.json';
+String _photoKey(String name) => 'photos/$name';
 
-  final Directory baseDir;
+/// Zentrale Datenhaltung der App. Alles wird lokal gespeichert: auf dem Handy
+/// als JSON-Datei plus Foto-Ordner, im Browser in dessen Datenbank.
+class Store extends ChangeNotifier {
+  Store(this.storage);
+
+  final BlobStorage storage;
 
   final List<Item> _items = [];
   final List<Loan> _loans = [];
   final List<String> _categories = [];
 
-  Directory get photoDir => Directory(p.join(baseDir.path, 'photos'));
-  File get _dataFile => File(p.join(baseDir.path, 'data.json'));
+  /// Zwischenspeicher für geladene Fotos (Dateiname → Bytes).
+  final Map<String, Future<Uint8List?>> _photoCache = {};
+
+  /// Speichervorgänge laufen nacheinander, nie gleichzeitig.
+  Future<void> _saveQueue = Future.value();
 
   List<Item> get items => List.unmodifiable(_items);
   List<Loan> get loans => List.unmodifiable(_loans);
@@ -59,13 +65,14 @@ class Store extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<void> load() async {
-    await photoDir.create(recursive: true);
     _items.clear();
     _loans.clear();
     _categories.clear();
-    if (await _dataFile.exists()) {
-      final json =
-          jsonDecode(await _dataFile.readAsString()) as Map<String, dynamic>;
+    _photoCache.clear();
+    _photoLoaded.clear();
+    final bytes = await storage.read(_dataKey);
+    if (bytes != null) {
+      final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
       _applyJson(json);
     } else {
       _categories.addAll(defaultCategories);
@@ -74,28 +81,35 @@ class Store extends ChangeNotifier {
   }
 
   void _applyJson(Map<String, dynamic> json) {
-    _items.addAll((json['items'] as List? ?? [])
-        .map((e) => Item.fromJson(Map<String, dynamic>.from(e as Map))));
-    _loans.addAll((json['loans'] as List? ?? [])
-        .map((e) => Loan.fromJson(Map<String, dynamic>.from(e as Map))));
+    _items.addAll(
+      (json['items'] as List? ?? []).map(
+        (e) => Item.fromJson(Map<String, dynamic>.from(e as Map)),
+      ),
+    );
+    _loans.addAll(
+      (json['loans'] as List? ?? []).map(
+        (e) => Loan.fromJson(Map<String, dynamic>.from(e as Map)),
+      ),
+    );
     _categories.addAll((json['categories'] as List? ?? []).cast<String>());
   }
 
   Map<String, dynamic> _toJson() => {
-        'version': 1,
-        'exportedAt': DateTime.now().toIso8601String(),
-        'categories': _categories,
-        'items': _items.map((e) => e.toJson()).toList(),
-        'loans': _loans.map((e) => e.toJson()).toList(),
-      };
+    'version': 1,
+    'exportedAt': DateTime.now().toIso8601String(),
+    'categories': _categories,
+    'items': _items.map((e) => e.toJson()).toList(),
+    'loans': _loans.map((e) => e.toJson()).toList(),
+  };
 
-  Future<void> _save() async {
+  Future<void> _save() {
     notifyListeners();
-    final tmp = File('${_dataFile.path}.tmp');
-    await tmp.writeAsString(
-        const JsonEncoder.withIndent(' ').convert(_toJson()),
-        flush: true);
-    await tmp.rename(_dataFile.path);
+    final bytes = utf8.encode(
+      const JsonEncoder.withIndent(' ').convert(_toJson()),
+    );
+    return _saveQueue = _saveQueue
+        .catchError((_) {})
+        .then((_) => storage.write(_dataKey, bytes));
   }
 
   // ---------------------------------------------------------------------------
@@ -119,8 +133,19 @@ class Store extends ChangeNotifier {
     return null;
   }
 
-  File? photoFile(Item item) =>
-      item.photo == null ? null : File(p.join(photoDir.path, item.photo!));
+  final Map<String, Uint8List> _photoLoaded = {};
+
+  /// Lädt die Bytes eines Fotos (mit Zwischenspeicher).
+  Future<Uint8List?> photoBytes(String name) => _photoCache.putIfAbsent(
+    name,
+    () => storage.read(_photoKey(name)).then((b) {
+      if (b != null) _photoLoaded[name] = b;
+      return b;
+    }),
+  );
+
+  /// Bereits geladenes Foto ohne Warten (oder null).
+  Uint8List? cachedPhoto(String name) => _photoLoaded[name];
 
   Future<void> saveItem(Item item) async {
     item.updatedAt = DateTime.now();
@@ -148,21 +173,32 @@ class Store extends ChangeNotifier {
     await saveItem(item);
   }
 
-  /// Speichert ein Foto im App-Ordner und gibt den neuen Dateinamen zurück.
-  Future<String> importPhoto(String sourcePath) async {
-    await photoDir.create(recursive: true);
-    final ext = p.extension(sourcePath).toLowerCase();
-    final name = '${_uuid.v4()}${ext.isEmpty ? '.jpg' : ext}';
-    await File(sourcePath).copy(p.join(photoDir.path, name));
+  /// Speichert ein Foto und gibt den neuen Dateinamen zurück.
+  Future<String> importPhoto(
+    Uint8List bytes, {
+    String extension = '.jpg',
+  }) async {
+    var ext = extension.toLowerCase();
+    if (!ext.startsWith('.')) ext = '.$ext';
+    if (ext.length < 2 || ext.length > 5) ext = '.jpg';
+    final name = '${_uuid.v4()}$ext';
+    await _writePhoto(name, bytes);
     return name;
+  }
+
+  Future<void> _writePhoto(String name, Uint8List bytes) async {
+    await storage.write(_photoKey(name), bytes);
+    _photoCache[name] = Future.value(bytes);
+    _photoLoaded[name] = bytes;
   }
 
   Future<void> _deletePhoto(String? name) async {
     if (name == null) return;
     final stillUsed = _items.any((i) => i.photo == name);
     if (stillUsed) return;
-    final f = File(p.join(photoDir.path, name));
-    if (await f.exists()) await f.delete();
+    _photoCache.remove(name);
+    _photoLoaded.remove(name);
+    await storage.delete(_photoKey(name));
   }
 
   /// Entfernt ein nicht mehr benötigtes Foto (z.B. nach Ersetzen im Formular).
@@ -172,7 +208,8 @@ class Store extends ChangeNotifier {
   /// einem Material gehören; eine alte Verknüpfung wird gelöst.
   Future<void> linkNfc(Item item, String uid) async {
     for (final other in _items) {
-      if (other.id != item.id && other.nfcUid?.toUpperCase() == uid.toUpperCase()) {
+      if (other.id != item.id &&
+          other.nfcUid?.toUpperCase() == uid.toUpperCase()) {
         other.nfcUid = null;
         other.updatedAt = DateTime.now();
       }
@@ -237,7 +274,7 @@ class Store extends ChangeNotifier {
   List<String> get locations {
     final set = <String>{
       for (final i in _items)
-        if (i.location.trim().isNotEmpty) i.location.trim()
+        if (i.location.trim().isNotEmpty) i.location.trim(),
     };
     final list = set.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
@@ -273,8 +310,9 @@ class Store extends ChangeNotifier {
 
   List<Loan> get openLoans => _loans.where((l) => l.isOpen).toList();
 
-  List<Loan> get returnedLoans => _loans.where((l) => !l.isOpen).toList()
-    ..sort((a, b) => b.returnedAt!.compareTo(a.returnedAt!));
+  List<Loan> get returnedLoans =>
+      _loans.where((l) => !l.isOpen).toList()
+        ..sort((a, b) => b.returnedAt!.compareTo(a.returnedAt!));
 
   /// Alle bisher verwendeten Empfänger (für Vorschläge), zuletzt genutzte zuerst.
   List<String> get borrowers {
@@ -283,7 +321,7 @@ class Store extends ChangeNotifier {
     return [
       for (final l in sorted)
         if (l.borrower.trim().isNotEmpty && seen.add(l.borrower.trim()))
-          l.borrower.trim()
+          l.borrower.trim(),
     ];
   }
 
@@ -315,16 +353,18 @@ class Store extends ChangeNotifier {
       loan.returnedAt = now;
     } else if (qty > 0) {
       loan.quantity -= qty;
-      _loans.add(Loan(
-        id: newId(),
-        itemId: loan.itemId,
-        quantity: qty,
-        borrower: loan.borrower,
-        since: loan.since,
-        due: loan.due,
-        returnedAt: now,
-        note: loan.note,
-      ));
+      _loans.add(
+        Loan(
+          id: newId(),
+          itemId: loan.itemId,
+          quantity: qty,
+          borrower: loan.borrower,
+          since: loan.since,
+          due: loan.due,
+          returnedAt: now,
+          note: loan.note,
+        ),
+      );
     }
     await _save();
   }
@@ -353,14 +393,14 @@ class Store extends ChangeNotifier {
 
   Future<Uint8List> exportBackup() async {
     final archive = Archive();
-    final data = utf8.encode(const JsonEncoder.withIndent(' ').convert(_toJson()));
+    final data = utf8.encode(
+      const JsonEncoder.withIndent(' ').convert(_toJson()),
+    );
     archive.addFile(ArchiveFile.bytes('data.json', data));
-    for (final item in _items) {
-      final f = photoFile(item);
-      if (f != null && await f.exists()) {
-        archive.addFile(
-            ArchiveFile.bytes('photos/${item.photo}', await f.readAsBytes()));
-      }
+    for (final name in _items.map((i) => i.photo).whereType<String>().toSet()) {
+      final bytes = await photoBytes(name);
+      if (bytes != null)
+        archive.addFile(ArchiveFile.bytes(_photoKey(name), bytes));
     }
     return ZipEncoder().encodeBytes(archive);
   }
@@ -376,17 +416,17 @@ class Store extends ChangeNotifier {
     if (dataFile == null) {
       throw const FormatException('Im Backup fehlt die Datei data.json.');
     }
-    final json = jsonDecode(utf8.decode(dataFile.content)) as Map<String, dynamic>;
-    final incoming = Store(baseDir).._applyJson(json);
+    final json =
+        jsonDecode(utf8.decode(dataFile.content)) as Map<String, dynamic>;
+    final incoming = Store(MemoryStorage()).._applyJson(json);
 
     Future<void> copyPhoto(String? name) async {
       if (name == null) return;
-      final f = archive.findFile('photos/$name');
+      final f = archive.findFile(_photoKey(name));
       if (f == null) return;
-      await File(p.join(photoDir.path, name)).writeAsBytes(f.content);
+      await _writePhoto(name, f.content);
     }
 
-    await photoDir.create(recursive: true);
     var itemCount = 0;
     var loanCount = 0;
 
@@ -406,8 +446,9 @@ class Store extends ChangeNotifier {
       }
       final newPhotos = _items.map((i) => i.photo).whereType<String>().toSet();
       for (final name in oldPhotos.difference(newPhotos)) {
-        final f = File(p.join(photoDir.path, name));
-        if (await f.exists()) await f.delete();
+        _photoCache.remove(name);
+        _photoLoaded.remove(name);
+        await storage.delete(_photoKey(name));
       }
       itemCount = _items.length;
       loanCount = _loans.length;

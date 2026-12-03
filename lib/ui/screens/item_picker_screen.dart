@@ -20,13 +20,18 @@ class _ItemPickerScreenState extends State<ItemPickerScreen> {
   Widget build(BuildContext context) {
     final store = context.watch<Store>();
     final q = _query.toLowerCase();
-    final items = store.items
-        .where((i) =>
-            q.isEmpty ||
-            i.name.toLowerCase().contains(q) ||
-            i.location.toLowerCase().contains(q))
-        .toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final items =
+        store.items
+            .where(
+              (i) =>
+                  q.isEmpty ||
+                  i.name.toLowerCase().contains(q) ||
+                  i.location.toLowerCase().contains(q),
+            )
+            .toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -45,7 +50,9 @@ class _ItemPickerScreenState extends State<ItemPickerScreen> {
           Expanded(
             child: items.isEmpty
                 ? const EmptyState(
-                    icon: Icons.search_off, title: 'Kein Material gefunden')
+                    icon: Icons.search_off,
+                    title: 'Kein Material gefunden',
+                  )
                 : ListView.builder(
                     itemCount: items.length,
                     itemBuilder: (_, i) => ItemTile(
