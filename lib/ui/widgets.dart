@@ -109,6 +109,8 @@ class ItemTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final loaned = store.loanedQuantity(item);
+    final reserved = store.reservedQuantity(item);
+    final overbooked = (loaned > 0 || reserved > 0) && store.isOverbooked(item);
     final subtitle = showCategory
         ? (item.category.isEmpty ? 'Ohne Kategorie' : item.category)
         : (item.location.isEmpty ? 'Kein Lagerort' : item.location);
@@ -126,11 +128,23 @@ class ItemTile extends StatelessWidget {
           label: item.condition.label,
           color: conditionColor(context, item.condition),
         ),
+      if (overbooked)
+        _Badge(
+          icon: Icons.error_outline,
+          label: 'Doppelt belegt',
+          color: scheme.error,
+        ),
       if (loaned > 0)
         _Badge(
           icon: Icons.outbox_outlined,
           label: '$loaned ausgeliehen',
           color: scheme.primary,
+        ),
+      if (reserved > 0)
+        _Badge(
+          icon: Icons.event_available_outlined,
+          label: '$reserved reserviert',
+          color: scheme.secondary,
         ),
     ];
 

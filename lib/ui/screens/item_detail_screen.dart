@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'item_edit_screen.dart';
 import 'lend_sheet.dart';
+import 'reserve_sheet.dart';
 
 class ItemDetailScreen extends StatelessWidget {
   const ItemDetailScreen({
@@ -168,6 +169,8 @@ class ItemDetailScreen extends StatelessWidget {
                       _InfoCard(item: item),
                       const SizedBox(height: 12),
                       _LoanCard(item: item),
+                      const SizedBox(height: 12),
+                      _ReservationCard(item: item),
                       if (nfcSupported) ...[
                         const SizedBox(height: 12),
                         _NfcCard(item: item),
@@ -269,6 +272,8 @@ class _QuantityCard extends StatelessWidget {
     final loaned = store.loanedQuantity(item);
     final available = store.availableQuantity(item);
     final low = item.isBelowMinimum;
+    final reservedToday = item.quantity - loaned - available;
+    final overbooked = store.isOverbooked(item);
 
     return Card(
       child: Padding(
@@ -323,13 +328,41 @@ class _QuantityCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (loaned > 0) ...[
+            if (loaned > 0 || reservedToday > 0) ...[
               const SizedBox(height: 8),
               Text(
-                '$available verfügbar · $loaned ausgeliehen',
+                [
+                  '$available verfügbar',
+                  if (loaned > 0) '$loaned ausgeliehen',
+                  if (reservedToday > 0) '$reservedToday heute reserviert',
+                ].join(' · '),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: scheme.primary,
                   fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            if (overbooked) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline, color: scheme.onErrorContainer),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Doppelt belegt: Ausleihen und Reservationen brauchen '
+                        'mehr als den Bestand. Bitte eine Reservation anpassen '
+                        'oder stornieren.',
+                        style: TextStyle(color: scheme.onErrorContainer),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -520,6 +553,68 @@ class _LoanRow extends StatelessWidget {
       trailing: TextButton(
         onPressed: () => returnLoanFlow(context, loan, item),
         child: const Text('Zurück'),
+      ),
+    );
+  }
+}
+
+class _ReservationCard extends StatelessWidget {
+  const _ReservationCard({required this.item});
+  final Item item;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<Store>();
+    final theme = Theme.of(context);
+    final list = store.activeReservationsFor(item);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.event_available_outlined,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      'Reservationen',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: item.quantity > 0
+                        ? () => showReserveSheet(context, item)
+                        : null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Reservieren'),
+                  ),
+                ],
+              ),
+            ),
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(56, 4, 16, 8),
+                child: Text(
+                  'Keine Reservationen.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              for (final r in list) ReservationRow(item: item, reservation: r),
+          ],
+        ),
       ),
     );
   }

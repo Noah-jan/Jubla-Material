@@ -76,6 +76,12 @@ void main() {
     expect(store.items.single.name, 'Blache 4x4');
     expect(store.items.single.quantity, 2);
     expect(find.text('Estrich'), findsOneWidget);
+    expect(find.text('Reservationen'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Sticker beschreiben'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Sticker beschreiben'), findsOneWidget);
 
     await tester.tap(find.byType(BackButton));
@@ -162,6 +168,58 @@ void main() {
     await tester.tap(find.byTooltip('Eins mehr'));
     await tester.pump();
     expect(store.itemById('b')!.quantity, 2);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('Reservationen: Tab, Detailkarte und Ausgeben', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final today = DateTime.now();
+    await tester.runAsync(() async {
+      final zelt = Item(id: 'z', name: 'Zelt Spatz', quantity: 4);
+      await store.saveItem(zelt);
+      await store.reserve(
+        item: zelt,
+        quantity: 3,
+        borrower: 'Sommerlager',
+        from: today,
+        to: today.add(const Duration(days: 10)),
+      );
+    });
+    await tester.pumpWidget(JublaMaterialApp(store: store));
+    await tester.pumpAndSettle();
+
+    // Badge in der Liste.
+    expect(find.text('3 reserviert'), findsOneWidget);
+
+    // Detail: Reservationskarte, nur noch 1 heute verfügbar.
+    await tester.tap(find.text('Zelt Spatz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reservationen'), findsOneWidget);
+    expect(find.text('1 verfügbar · 3 heute reserviert'), findsOneWidget);
+
+    // Ausleihe-Tab -> Reserviert.
+    await tester.tap(find.text('Ausleihe').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reserviert (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sommerlager'), findsOneWidget);
+
+    // Alles ausgeben -> wird zur Ausleihe.
+    await tester.tap(find.byTooltip('Aktionen').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alles ausgeben'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Ausgeben'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(store.activeReservations, isEmpty);
+    expect(store.openLoans.single.quantity, 3);
+    expect(find.text('Keine Reservationen'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
 }

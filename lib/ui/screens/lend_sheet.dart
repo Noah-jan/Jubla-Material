@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../data/store.dart';
 import '../../models/item.dart';
 import '../../models/loan.dart';
+import '../../models/reservation.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -17,6 +18,7 @@ Future<void> showLendSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     builder: (_) => _LendSheet(item: item, borrower: borrower),
   );
 }
@@ -37,6 +39,7 @@ class _LendSheetState extends State<_LendSheet> {
   final _note = TextEditingController();
   int _qty = 1;
   DateTime? _due;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -50,7 +53,7 @@ class _LendSheetState extends State<_LendSheet> {
     final d = await showDatePicker(
       context: context,
       initialDate: _due ?? now.add(const Duration(days: 7)),
-      firstDate: DateTime(now.year - 1),
+      firstDate: dateOnly(now),
       lastDate: DateTime(now.year + 3),
       helpText: 'Rückgabe bis',
     );
@@ -61,10 +64,23 @@ class _LendSheetState extends State<_LendSheet> {
   Widget build(BuildContext context) {
     final store = context.watch<Store>();
     final theme = Theme.of(context);
-    final available = store.availableQuantity(widget.item);
+    final today = dateOnly(DateTime.now());
+    final end = _due == null ? null : dateOnly(_due!);
+    // Ohne Rückgabedatum ist das Material bis zur Rückgabe belegt: kommende
+    // Reservationen begrenzen dann die Menge.
+    final available = store.availableFor(widget.item, today, end);
+    final freeToday = store.availableQuantity(widget.item);
+    final upcoming = store
+        .conflictsFor(widget.item, today, end)
+        .where((b) => b.reservation != null && b.start.isAfter(today))
+        .toList();
+    if (_qty > available && available >= 1) _qty = available;
     final suggestions = store.borrowers.take(6).toList();
     final valid =
-        _borrower.text.trim().isNotEmpty && _qty >= 1 && _qty <= available;
+        _borrower.text.trim().isNotEmpty &&
+        _qty >= 1 &&
+        _qty <= available &&
+        !_saving;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -84,7 +100,9 @@ class _LendSheetState extends State<_LendSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                '$available ${widget.item.unit} verfügbar',
+                freeToday < 1
+                    ? 'Heute ist nichts frei'
+                    : '$freeToday ${widget.item.unit} heute verfügbar',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -144,6 +162,13 @@ class _LendSheetState extends State<_LendSheet> {
                       ),
                 onTap: _pickDue,
               ),
+              if (upcoming.isNotEmpty && freeToday > 0)
+                _ReservationHint(
+                  item: widget.item,
+                  available: available,
+                  noDue: _due == null,
+                  upcoming: upcoming,
+                ),
               TextField(
                 controller: _note,
                 textCapitalization: TextCapitalization.sentences,
@@ -158,14 +183,22 @@ class _LendSheetState extends State<_LendSheet> {
                 child: FilledButton.icon(
                   onPressed: valid
                       ? () async {
-                          await store.lend(
-                            item: widget.item,
-                            quantity: _qty,
-                            borrower: _borrower.text,
-                            due: _due,
-                            note: _note.text,
-                          );
-                          if (context.mounted) Navigator.pop(context);
+                          setState(() => _saving = true);
+                          try {
+                            await store.lend(
+                              item: widget.item,
+                              quantity: _qty,
+                              borrower: _borrower.text,
+                              due: _due,
+                              note: _note.text,
+                            );
+                            if (context.mounted) Navigator.pop(context);
+                          } on BookingConflict catch (e) {
+                            if (context.mounted) {
+                              setState(() => _saving = false);
+                              showMessage(context, e.message);
+                            }
+                          }
                         }
                       : null,
                   icon: const Icon(Icons.outbox_outlined),
@@ -175,6 +208,55 @@ class _LendSheetState extends State<_LendSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Hinweis, dass kommende Reservationen die Ausleihe begrenzen.
+class _ReservationHint extends StatelessWidget {
+  const _ReservationHint({
+    required this.item,
+    required this.available,
+    required this.noDue,
+    required this.upcoming,
+  });
+  final Item item;
+  final int available;
+  final bool noDue;
+  final List<Booking> upcoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = available < 1
+        ? theme.colorScheme.error
+        : warningColor(context);
+    final first = upcoming.first;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.event_busy_outlined, color: color, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${available < 1 ? 'Nichts frei' : 'Nur $available ${item.unit} frei'}: '
+              '${first.quantity} ${item.unit} sind ab ${formatDate(first.start)} '
+              'für ${first.reservation!.borrower} reserviert'
+              '${upcoming.length > 1 ? ' (+${upcoming.length - 1} weitere)' : ''}.'
+              '${noDue ? ' Wähle ein Rückgabedatum davor, um mehr auszuleihen.' : ''}',
+              style: theme.textTheme.bodySmall?.copyWith(color: color),
+            ),
+          ),
+        ],
       ),
     );
   }

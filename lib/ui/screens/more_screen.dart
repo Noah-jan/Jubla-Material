@@ -208,12 +208,35 @@ class MoreScreen extends StatelessWidget {
     try {
       final bytes = await file.readAsBytes();
       final result = await store.importBackup(bytes, mode);
-      if (context.mounted) {
-        showMessage(
-          context,
-          mode == ImportMode.replace
-              ? 'Backup geladen: ${result.items} Materialien.'
-              : '${result.items} Materialien und ${result.loans} Ausleihen übernommen.',
+      if (!context.mounted) return;
+      showMessage(
+        context,
+        mode == ImportMode.replace
+            ? 'Backup geladen: ${result.items} Materialien.'
+            : '${result.items} Materialien, ${result.loans} Ausleihen und '
+                  '${result.reservations} Reservationen übernommen.',
+      );
+      if (result.overbooked.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(Icons.error_outline),
+            title: const Text('Doppelt belegtes Material'),
+            content: Text(
+              'Nach dem Zusammenführen ist folgendes Material im gleichen '
+              'Zeitraum mehrfach reserviert oder ausgeliehen (vermutlich auf '
+              'zwei Geräten gleichzeitig):\n\n'
+              '${result.overbooked.map((i) => '• ${i.name}').join('\n')}\n\n'
+              'Diese Materialien sind in der Liste rot markiert. Bitte passe '
+              'eine der Reservationen an oder storniere sie.',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
         );
       }
     } on FormatException catch (e) {
@@ -303,8 +326,9 @@ class CategoriesScreen extends StatelessWidget {
                                 title: 'Kategorie umbenennen',
                                 initial: c,
                               );
-                              if (name != null)
+                              if (name != null) {
                                 await store.renameCategory(c, name);
+                              }
                             } else if (v == 'delete') {
                               final ok = await confirm(
                                 context,

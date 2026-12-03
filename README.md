@@ -18,6 +18,7 @@ Gebaut mit Flutter, läuft auf **Android**, **iPhone** und im **Browser am PC**
 | **Zustand** | Gut, Gebrauchsspuren, Reparatur nötig, Defekt; Defektes wird oben in der Liste hervorgehoben |
 | **Mindestbestand** | Warnung, sobald die Menge unter den Mindestbestand fällt (z.B. für Zündhölzer oder Batterien) |
 | **Ausleihe / Lagerliste** | Material an ein Lager oder eine Gruppe ausleihen, mit Rückgabedatum. Teilrückgaben möglich, «Alles zurück», Liste teilen (z.B. als Packliste fürs Sommerlager), Verlauf |
+| **Reservationen** | Material für einen Zeitraum (von–bis) vorreservieren, z.B. fürs Sommerlager. Die App zeigt, wie viel im Zeitraum noch frei ist, und verhindert Doppelbelegungen. Reservationen werden beim Abholen mit «Ausgeben» zur Ausleihe |
 | **NFC** | Sticker mit einem Material verknüpfen und beschreiben. Beim Scannen öffnet sich das Material. Auf Android öffnet ein beschriebener Sticker die App auch, wenn sie geschlossen ist |
 | **Kategorien & Lagerorte** | Kategorien anlegen, umbenennen und sortieren. Lagerorte umbenennen und anzeigen, was an einem Ort liegt |
 | **Backup** | Export als ZIP mit allen Daten und Fotos, Import auf einem anderen Handy (zusammenführen oder ersetzen) |
@@ -88,6 +89,22 @@ Danach das iPhone anschliessen und auf ▶ klicken.
   erkennt jedes Handy mit der App (und den importierten Daten) den Sticker.
   Schreibgeschützte Sticker werden über ihre Seriennummer verknüpft.
 
+## Reservationen und Doppelbelegung
+
+* Im Material unter **Reservationen → Reservieren** oder im Tab **Ausleihe → Reserviert**
+  einen Zeitraum wählen. Angezeigt wird, wie viel im ganzen Zeitraum frei ist und
+  welche Ausleihen oder Reservationen den Rest belegen.
+* Mehr als frei ist, lässt sich weder reservieren noch ausleihen. Eine Ausleihe
+  ohne Rückgabedatum gilt als belegt, bis sie zurück ist. Ausleihen ist darum vor
+  einer Reservation nur mit einem Rückgabedatum davor möglich.
+* **Ausgeben** macht aus der Reservation eine Ausleihe bis zum Ende des Zeitraums.
+  Mit «Alles ausgeben» geht das für eine ganze Reservation (z.B. alles fürs Lager)
+  auf einmal.
+* Die Prüfung läuft auf dem jeweiligen Gerät. Reservieren zwei Leute gleichzeitig
+  auf verschiedenen Geräten, merkt die App das beim **Zusammenführen** eines Backups.
+  Sie meldet doppelt belegtes Material und markiert es rot in der Liste.
+  Tipp: Reservationen möglichst über ein Gerät (z.B. den PC) führen.
+
 ## Daten zwischen Handys teilen
 
 Die Daten liegen nur lokal auf dem Handy. Es gibt keinen Server und kein Konto.
@@ -119,8 +136,8 @@ Projektstruktur:
 ```
 lib/
   main.dart                 Start der App
-  models/                   Material (Item) und Ausleihe (Loan)
-  data/store.dart           Datenhaltung, Ausleihe, Backup
+  models/                   Material (Item), Ausleihe (Loan), Reservation
+  data/store.dart           Datenhaltung, Ausleihe, Reservationen, Backup
   data/storage/             Speicher: Dateien (Handy) bzw. IndexedDB (Browser)
   services/nfc_service.dart NFC lesen/schreiben
   ui/                       Bildschirme, Design, NFC-Dialoge

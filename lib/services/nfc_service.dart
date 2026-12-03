@@ -219,8 +219,9 @@ class NfcService {
           try {
             await NfcManager.instance.stopSession(errorMessageIos: msg);
           } catch (_) {}
-          if (!completer.isCompleted)
+          if (!completer.isCompleted) {
             completer.completeError(NfcException(msg));
+          }
         }
       },
     );

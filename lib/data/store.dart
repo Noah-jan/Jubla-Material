@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/item.dart';
 import '../models/loan.dart';
+import '../models/reservation.dart';
 import 'storage/storage.dart';
 
 const _uuid = Uuid();
@@ -31,9 +32,55 @@ enum ImportMode {
 }
 
 class ImportResult {
-  const ImportResult({required this.items, required this.loans});
+  const ImportResult({
+    required this.items,
+    required this.loans,
+    this.reservations = 0,
+    this.overbooked = const [],
+  });
   final int items;
   final int loans;
+  final int reservations;
+
+  /// Materialien, die nach dem Import in einem Zeitraum mehrfach belegt sind
+  /// (z.B. weil auf zwei Geräten gleichzeitig reserviert wurde).
+  final List<Item> overbooked;
+}
+
+/// Wird geworfen, wenn eine Reservation/Ausleihe mehr Material bräuchte, als
+/// im gewünschten Zeitraum frei ist.
+class BookingConflict implements Exception {
+  const BookingConflict(this.available, this.message);
+  final int available;
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Eine Belegung (Ausleihe oder Reservation) als Zeitraum in ganzen Tagen.
+/// [end] == null bedeutet: offen, bis das Material zurück ist.
+class Booking {
+  const Booking({
+    required this.start,
+    required this.end,
+    required this.quantity,
+    required this.label,
+    this.loan,
+    this.reservation,
+  });
+  final DateTime start;
+  final DateTime? end;
+  final int quantity;
+  final String label;
+  final Loan? loan;
+  final Reservation? reservation;
+
+  bool covers(DateTime day) =>
+      !day.isBefore(start) && (end == null || !day.isAfter(end!));
+
+  bool overlaps(DateTime from, DateTime? to) =>
+      (to == null || !start.isAfter(to)) &&
+      (end == null || !end!.isBefore(from));
 }
 
 const _dataKey = 'data.json';
@@ -48,6 +95,7 @@ class Store extends ChangeNotifier {
 
   final List<Item> _items = [];
   final List<Loan> _loans = [];
+  final List<Reservation> _reservations = [];
   final List<String> _categories = [];
 
   /// Zwischenspeicher für geladene Fotos (Dateiname → Bytes).
@@ -58,6 +106,7 @@ class Store extends ChangeNotifier {
 
   List<Item> get items => List.unmodifiable(_items);
   List<Loan> get loans => List.unmodifiable(_loans);
+  List<Reservation> get reservations => List.unmodifiable(_reservations);
   List<String> get categories => List.unmodifiable(_categories);
 
   // ---------------------------------------------------------------------------
@@ -67,6 +116,7 @@ class Store extends ChangeNotifier {
   Future<void> load() async {
     _items.clear();
     _loans.clear();
+    _reservations.clear();
     _categories.clear();
     _photoCache.clear();
     _photoLoaded.clear();
@@ -91,6 +141,11 @@ class Store extends ChangeNotifier {
         (e) => Loan.fromJson(Map<String, dynamic>.from(e as Map)),
       ),
     );
+    _reservations.addAll(
+      (json['reservations'] as List? ?? []).map(
+        (e) => Reservation.fromJson(Map<String, dynamic>.from(e as Map)),
+      ),
+    );
     _categories.addAll((json['categories'] as List? ?? []).cast<String>());
   }
 
@@ -100,6 +155,7 @@ class Store extends ChangeNotifier {
     'categories': _categories,
     'items': _items.map((e) => e.toJson()).toList(),
     'loans': _loans.map((e) => e.toJson()).toList(),
+    'reservations': _reservations.map((e) => e.toJson()).toList(),
   };
 
   Future<void> _save() {
@@ -164,6 +220,7 @@ class Store extends ChangeNotifier {
   Future<void> deleteItem(Item item) async {
     _items.removeWhere((e) => e.id == item.id);
     _loans.removeWhere((l) => l.itemId == item.id);
+    _reservations.removeWhere((r) => r.itemId == item.id);
     await _deletePhoto(item.photo);
     await _save();
   }
@@ -305,8 +362,11 @@ class Store extends ChangeNotifier {
   int loanedQuantity(Item item) =>
       openLoansFor(item).fold(0, (sum, l) => sum + l.quantity);
 
-  int availableQuantity(Item item) =>
-      (item.quantity - loanedQuantity(item)).clamp(0, item.quantity);
+  /// Heute frei verfügbar (abzüglich Ausleihen und heute laufender Reservationen).
+  int availableQuantity(Item item) {
+    final today = dateOnly(DateTime.now());
+    return availableFor(item, today, today);
+  }
 
   List<Loan> get openLoans => _loans.where((l) => l.isOpen).toList();
 
@@ -316,12 +376,14 @@ class Store extends ChangeNotifier {
 
   /// Alle bisher verwendeten Empfänger (für Vorschläge), zuletzt genutzte zuerst.
   List<String> get borrowers {
-    final sorted = [..._loans]..sort((a, b) => b.since.compareTo(a.since));
+    final entries = <(DateTime, String)>[
+      for (final l in _loans) (l.since, l.borrower),
+      for (final r in _reservations) (r.createdAt, r.borrower),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
     final seen = <String>{};
     return [
-      for (final l in sorted)
-        if (l.borrower.trim().isNotEmpty && seen.add(l.borrower.trim()))
-          l.borrower.trim(),
+      for (final e in entries)
+        if (e.$2.trim().isNotEmpty && seen.add(e.$2.trim())) e.$2.trim(),
     ];
   }
 
@@ -332,6 +394,11 @@ class Store extends ChangeNotifier {
     DateTime? due,
     String note = '',
   }) async {
+    final today = dateOnly(DateTime.now());
+    final end = due == null || dateOnly(due).isBefore(today)
+        ? null
+        : dateOnly(due);
+    _checkFree(item, today, end, quantity);
     final loan = Loan(
       id: newId(),
       itemId: item.id,
@@ -388,6 +455,249 @@ class Store extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Belegung & Reservationen
+  // ---------------------------------------------------------------------------
+
+  /// Alle Belegungen eines Materials: offene Ausleihen und aktive Reservationen.
+  ///
+  /// Eine offene Ausleihe ohne Rückgabedatum oder mit überschrittenem
+  /// Rückgabedatum gilt als belegt, bis sie zurückgegeben ist.
+  List<Booking> bookingsFor(Item item, {String? excludeReservationId}) {
+    final today = dateOnly(DateTime.now());
+    return [
+      for (final l in _loans)
+        if (l.itemId == item.id && l.isOpen)
+          Booking(
+            start: dateOnly(l.since).isAfter(today) ? today : dateOnly(l.since),
+            end: l.due == null || dateOnly(l.due!).isBefore(today)
+                ? null
+                : dateOnly(l.due!),
+            quantity: l.quantity,
+            label: 'Ausgeliehen: ${l.borrower}',
+            loan: l,
+          ),
+      for (final r in _reservations)
+        if (r.itemId == item.id &&
+            r.isActive &&
+            !r.isPast() &&
+            r.id != excludeReservationId)
+          Booking(
+            start: r.from,
+            end: r.to,
+            quantity: r.quantity,
+            label: 'Reserviert: ${r.borrower}',
+            reservation: r,
+          ),
+    ];
+  }
+
+  /// Höchste gleichzeitige Belegung an einem Tag im Zeitraum [from]–[to]
+  /// ([to] == null: ab [from] ohne Ende).
+  int bookedMax(
+    Item item,
+    DateTime from,
+    DateTime? to, {
+    String? excludeReservationId,
+  }) {
+    from = dateOnly(from);
+    if (to != null) to = dateOnly(to);
+    final relevant = bookingsFor(
+      item,
+      excludeReservationId: excludeReservationId,
+    ).where((b) => b.overlaps(from, to)).toList();
+    // Die Belegung ändert sich nur an Anfangstagen von Belegungen.
+    final days = <DateTime>{
+      from,
+      for (final b in relevant)
+        if (b.start.isAfter(from)) b.start,
+    };
+    var max = 0;
+    for (final d in days) {
+      final sum = relevant
+          .where((b) => b.covers(d))
+          .fold<int>(0, (s, b) => s + b.quantity);
+      if (sum > max) max = sum;
+    }
+    return max;
+  }
+
+  /// Wie viel im ganzen Zeitraum frei ist.
+  int availableFor(
+    Item item,
+    DateTime from,
+    DateTime? to, {
+    String? excludeReservationId,
+  }) {
+    final free =
+        item.quantity -
+        bookedMax(item, from, to, excludeReservationId: excludeReservationId);
+    return free < 0 ? 0 : free;
+  }
+
+  /// Belegungen, die den Zeitraum überschneiden (für Hinweise in der App).
+  List<Booking> conflictsFor(
+    Item item,
+    DateTime from,
+    DateTime? to, {
+    String? excludeReservationId,
+  }) =>
+      bookingsFor(item, excludeReservationId: excludeReservationId)
+          .where(
+            (b) => b.overlaps(dateOnly(from), to == null ? null : dateOnly(to)),
+          )
+          .toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
+
+  /// Ist das Material irgendwann ab heute mehrfach belegt?
+  bool isOverbooked(Item item) =>
+      bookedMax(item, DateTime.now(), null) > item.quantity;
+
+  void _checkFree(
+    Item item,
+    DateTime from,
+    DateTime? to,
+    int quantity, {
+    String? excludeReservationId,
+  }) {
+    final free = availableFor(
+      item,
+      from,
+      to,
+      excludeReservationId: excludeReservationId,
+    );
+    if (quantity > free) {
+      throw BookingConflict(
+        free,
+        free == 0
+            ? '«${item.name}» ist in diesem Zeitraum bereits vollständig belegt.'
+            : 'In diesem Zeitraum sind nur noch $free ${item.unit} von «${item.name}» frei.',
+      );
+    }
+  }
+
+  List<Reservation> activeReservationsFor(Item item) =>
+      _reservations
+          .where((r) => r.itemId == item.id && r.isActive && !r.isPast())
+          .toList()
+        ..sort((a, b) => a.from.compareTo(b.from));
+
+  /// Aktive Reservationen (nicht abgelaufen), nach Beginn sortiert.
+  List<Reservation> get activeReservations =>
+      _reservations.where((r) => r.isActive && !r.isPast()).toList()
+        ..sort((a, b) => a.from.compareTo(b.from));
+
+  /// Abgelaufene Reservationen, die nie abgeholt wurden.
+  List<Reservation> get expiredReservations =>
+      _reservations.where((r) => r.isActive && r.isPast()).toList()
+        ..sort((a, b) => b.to.compareTo(a.to));
+
+  int reservedQuantity(Item item) =>
+      activeReservationsFor(item).fold(0, (s, r) => s + r.quantity);
+
+  Future<Reservation> reserve({
+    required Item item,
+    required int quantity,
+    required String borrower,
+    required DateTime from,
+    required DateTime to,
+    String note = '',
+  }) async {
+    if (quantity < 1) throw ArgumentError('Menge muss mindestens 1 sein');
+    if (dateOnly(to).isBefore(dateOnly(from))) {
+      throw ArgumentError('Ende liegt vor dem Beginn');
+    }
+    _checkFree(item, from, to, quantity);
+    final r = Reservation(
+      id: newId(),
+      itemId: item.id,
+      quantity: quantity,
+      borrower: borrower.trim(),
+      from: from,
+      to: to,
+      note: note.trim(),
+    );
+    _reservations.add(r);
+    await _save();
+    return r;
+  }
+
+  Future<void> updateReservation(
+    Reservation r, {
+    required int quantity,
+    required String borrower,
+    required DateTime from,
+    required DateTime to,
+    String note = '',
+  }) async {
+    final item = itemById(r.itemId);
+    if (item == null) return;
+    _checkFree(item, from, to, quantity, excludeReservationId: r.id);
+    r
+      ..quantity = quantity
+      ..borrower = borrower.trim()
+      ..from = dateOnly(from)
+      ..to = dateOnly(to)
+      ..note = note.trim()
+      ..updatedAt = DateTime.now();
+    await _save();
+  }
+
+  Future<void> cancelReservation(Reservation r) async {
+    r
+      ..status = ReservationStatus.cancelled
+      ..updatedAt = DateTime.now();
+    await _save();
+  }
+
+  /// Material wird abgeholt: aus der Reservation wird eine Ausleihe bis zum
+  /// Ende des reservierten Zeitraums.
+  Future<Loan> pickUp(Reservation r) async {
+    final item = itemById(r.itemId);
+    if (item == null) throw StateError('Material nicht gefunden');
+    final today = dateOnly(DateTime.now());
+    _checkFree(
+      item,
+      today,
+      r.to.isBefore(today) ? null : r.to,
+      r.quantity,
+      excludeReservationId: r.id,
+    );
+    final loan = Loan(
+      id: newId(),
+      itemId: r.itemId,
+      quantity: r.quantity,
+      borrower: r.borrower,
+      due: r.to,
+      note: r.note,
+    );
+    _loans.add(loan);
+    r
+      ..status = ReservationStatus.pickedUp
+      ..updatedAt = DateTime.now();
+    await _save();
+    return loan;
+  }
+
+  /// Gibt alle (fälligen) Reservationen einer Gruppe auf einmal aus.
+  /// Liefert die Namen der Materialien, die nicht ausgegeben werden konnten.
+  Future<List<String>> pickUpAll(List<Reservation> list) async {
+    final failed = <String>[];
+    for (final r in list) {
+      try {
+        await pickUp(r);
+      } on BookingConflict {
+        failed.add(itemById(r.itemId)?.name ?? '?');
+      }
+    }
+    return failed;
+  }
+
+  Future<void> clearExpiredReservations() async {
+    _reservations.removeWhere((r) => !r.isActive || r.isPast());
+    await _save();
+  }
+
+  // ---------------------------------------------------------------------------
   // Backup (ZIP mit data.json und Fotos)
   // ---------------------------------------------------------------------------
 
@@ -399,8 +709,9 @@ class Store extends ChangeNotifier {
     archive.addFile(ArchiveFile.bytes('data.json', data));
     for (final name in _items.map((i) => i.photo).whereType<String>().toSet()) {
       final bytes = await photoBytes(name);
-      if (bytes != null)
+      if (bytes != null) {
         archive.addFile(ArchiveFile.bytes(_photoKey(name), bytes));
+      }
     }
     return ZipEncoder().encodeBytes(archive);
   }
@@ -429,6 +740,7 @@ class Store extends ChangeNotifier {
 
     var itemCount = 0;
     var loanCount = 0;
+    var reservationCount = 0;
 
     if (mode == ImportMode.replace) {
       final oldPhotos = _items.map((i) => i.photo).whereType<String>().toSet();
@@ -438,6 +750,9 @@ class Store extends ChangeNotifier {
       _loans
         ..clear()
         ..addAll(incoming._loans);
+      _reservations
+        ..clear()
+        ..addAll(incoming._reservations);
       _categories
         ..clear()
         ..addAll(incoming._categories);
@@ -452,6 +767,7 @@ class Store extends ChangeNotifier {
       }
       itemCount = _items.length;
       loanCount = _loans.length;
+      reservationCount = _reservations.length;
     } else {
       for (final inc in incoming._items) {
         final idx = _items.indexWhere((e) => e.id == inc.id);
@@ -484,11 +800,35 @@ class Store extends ChangeNotifier {
           loanCount++;
         }
       }
+      for (final inc in incoming._reservations) {
+        if (itemById(inc.itemId) == null) continue;
+        final idx = _reservations.indexWhere((e) => e.id == inc.id);
+        if (idx < 0) {
+          _reservations.add(inc);
+          reservationCount++;
+          continue;
+        }
+        final local = _reservations[idx];
+        // Abgeholt/storniert ist endgültig und gewinnt; sonst der neuere Stand.
+        final takeIncoming =
+            (local.isActive && !inc.isActive) ||
+            (local.isActive == inc.isActive &&
+                inc.updatedAt.isAfter(local.updatedAt));
+        if (takeIncoming) {
+          _reservations[idx] = inc;
+          reservationCount++;
+        }
+      }
       for (final c in incoming._categories) {
         if (!_categories.contains(c)) _categories.add(c);
       }
     }
     await _save();
-    return ImportResult(items: itemCount, loans: loanCount);
+    return ImportResult(
+      items: itemCount,
+      loans: loanCount,
+      reservations: reservationCount,
+      overbooked: _items.where(isOverbooked).toList(),
+    );
   }
 }
